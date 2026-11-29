@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { foldRecord, heldSplitCount, recordCsv, recordTime, type RecordLog } from "../record";
+import { foldRecord, heldSplitCount, recordBlocks, recordCsv, recordTime, type RecordLog } from "../record";
 
 const A = "0x00000000000000000000000000000000000000aA" as const;
 const B = "0x00000000000000000000000000000000000000bB" as const;
@@ -256,6 +256,37 @@ describe("foldRecord: handovers to another organiser", () => {
     expect(r.attendanceTxs[0]?.by).toBe(ALICE);
     expect(r.wallets.get(B.toLowerCase())?.payments[0]?.organiserThen).toBe(ALICE);
     expect(r.released).toMatchObject({ by: DAVE, organiserThen: DAVE });
+  });
+
+  it("records a handover offer while it waits, once accepted, and once replaced by a later offer", () => {
+    const BOB = "0x00000000000000000000000000000000000000b0" as const;
+    const created = log("OwnershipTransferred", 1, { previousOwner: ZERO, newOwner: ALICE });
+    const pending = foldRecord([created, log("OwnershipTransferStarted", 3, { previousOwner: ALICE, newOwner: DAVE })]);
+    expect(pending.handoverOffers).toEqual([
+      { tx: log("x", 3).transactionHash, block: 3n, from: ALICE, to: DAVE, outcome: "pending" },
+    ]);
+    expect(pending.handovers).toEqual([]);
+    expect(recordBlocks(pending)).toContain(3n);
+
+    const accepted = foldRecord([
+      created,
+      log("OwnershipTransferStarted", 3, { previousOwner: ALICE, newOwner: DAVE }),
+      log("OwnershipTransferred", 4, { previousOwner: ALICE, newOwner: DAVE }),
+    ]);
+    expect(accepted.handoverOffers.map((o) => o.outcome)).toEqual(["accepted"]);
+    expect(accepted.handovers).toHaveLength(1);
+
+    const replaced = foldRecord([
+      created,
+      log("OwnershipTransferStarted", 3, { previousOwner: ALICE, newOwner: BOB }),
+      log("OwnershipTransferStarted", 5, { previousOwner: ALICE, newOwner: DAVE }),
+      log("OwnershipTransferred", 6, { previousOwner: ALICE, newOwner: DAVE }),
+    ]);
+    expect(replaced.handoverOffers.map((o) => [o.to, o.outcome])).toEqual([
+      [BOB, "replaced"],
+      [DAVE, "accepted"],
+    ]);
+    expect(recordBlocks(replaced)).toEqual(expect.arrayContaining([3n, 5n, 6n]));
   });
 
   it("credits a release in the handover's block but before its log to the earlier organiser", () => {

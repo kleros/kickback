@@ -109,6 +109,11 @@ export interface Handover {
   to: Address;
 }
 
+/** A handover the organiser offered (transferOwnership): accepted, replaced by a later offer, or still waiting. */
+export interface HandoverOffer extends Handover {
+  outcome: "accepted" | "replaced" | "pending";
+}
+
 /** Every transaction that moved or settled the event's money, read from its own logs. */
 export interface EventRecord {
   wallets: Map<string, WalletRecord>;
@@ -117,6 +122,8 @@ export interface EventRecord {
   firstOrganiser?: Address;
   /** Each time the event was handed to another organiser wallet, in chain order. */
   handovers: Handover[];
+  /** Each handover the organiser offered, in chain order, with what became of it. */
+  handoverOffers: HandoverOffer[];
   /** `by`: the organiser who closed it. */
   listClosed?: { tx: Hash; block: bigint; by?: Address };
   /** `by`: the wallet that released (anyone can), when its transaction could be read; `organiserThen`: the organiser then. */
@@ -162,7 +169,7 @@ const CHALLENGE_STEPS = new Set(["Challenged", "ChallengeMatched", "ChallengeRes
  * `txs` (optional) names each transaction's sender and function, so claims, sends and answers are told apart.
  */
 export function foldRecord(logs: readonly RecordLog[], txs?: ReadonlyMap<string, TxInfo>): EventRecord {
-  const record: EventRecord = { wallets: new Map(), attendanceTxs: [], handovers: [] };
+  const record: EventRecord = { wallets: new Map(), attendanceTxs: [], handovers: [], handoverOffers: [] };
   // the organiser at each point of the logs, in chain order: the sender of every organiser-only step, and the
   // organiser to credit for anything else (a handover in the same block counts only when its log comes first)
   let owner: Address | undefined;
@@ -209,8 +216,27 @@ export function foldRecord(logs: readonly RecordLog[], txs?: ReadonlyMap<string,
         if (!args.newOwner) break;
         if (!args.previousOwner || args.previousOwner.toLowerCase() === zeroAddress)
           record.firstOrganiser = args.newOwner;
-        else record.handovers.push({ ...at, from: args.previousOwner, to: args.newOwner });
+        else {
+          record.handovers.push({ ...at, from: args.previousOwner, to: args.newOwner });
+          // the offer it accepts (the last waiting one to this wallet); any other waiting offer is void now
+          const to = args.newOwner.toLowerCase();
+          const waiting = record.handoverOffers.filter((o) => o.outcome === "pending");
+          const accepted = waiting.reverse().find((o) => o.to.toLowerCase() === to);
+          for (const o of record.handoverOffers)
+            if (o.outcome === "pending") o.outcome = o === accepted ? "accepted" : "replaced";
+        }
         owner = args.newOwner;
+        break;
+      case "OwnershipTransferStarted":
+        if (!args.newOwner) break;
+        // a new offer replaces any earlier one still waiting (the contract keeps one pending organiser)
+        for (const o of record.handoverOffers) if (o.outcome === "pending") o.outcome = "replaced";
+        record.handoverOffers.push({
+          ...at,
+          from: args.previousOwner ?? owner ?? zeroAddress,
+          to: args.newOwner,
+          outcome: "pending",
+        });
         break;
       case "EventCreated":
         record.created = at;
@@ -434,6 +460,7 @@ export function recordBlocks(r: EventRecord): bigint[] {
   }
   add(r.created);
   r.handovers.forEach(add);
+  r.handoverOffers.forEach(add);
   r.attendanceTxs.forEach(add);
   add(r.listClosed);
   add(r.released);

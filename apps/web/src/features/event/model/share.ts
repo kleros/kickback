@@ -1,5 +1,5 @@
 /** Where the example's numbers come from. */
-export type ShareBasis = "illustration" | "estimate" | "list" | "paid";
+export type ShareBasis = "illustration" | "estimate" | "list" | "final" | "paid";
 
 /** The no-show split as the how-it-works example tells it. */
 export interface ShareExample {
@@ -28,7 +28,11 @@ export interface ShareExample {
   bonus: bigint;
   /** Built from the event's registered guests; false is the illustrative 10 with 8 attending. */
   real: boolean;
-  /** illustration: 10 with 8 attending; estimate: one in five of the deposits stays home; list: the posted list; paid: the payout. */
+  /**
+   * illustration: 10 with 8 attending; estimate: one in five of the deposits stays home; list: the posted list;
+   * final: the posted list once challenges have closed with nothing left open (it can no longer change); paid: the
+   * payout.
+   */
   basis: ShareBasis;
 }
 
@@ -52,6 +56,8 @@ export function shareExample(
   ruledCases = 0,
   /** Waiting challenges past their answer time (not counted in `waiting`). */
   lapsedChallenges = 0,
+  /** The challenge window is over (before the release): with nothing waiting or open, the list is final. */
+  listFinal = false,
 ): ShareExample {
   const fromList = listed !== undefined && listed >= 1 && listed <= stakerCount;
   const held = fromList ? Math.max(0, Math.min(openCases, stakerCount - listed)) : 0;
@@ -70,7 +76,15 @@ export function shareExample(
   const attend = Math.max(1, deposits - noShows - pending - held - lapsed);
   // the release: depositAmount * stakerCount / (attendees + open cases), rounded down
   const share = back ?? (amount * BigInt(deposits)) / BigInt(attend + lapsed + pending + held);
-  const basis: ShareBasis = fromList ? (back !== undefined ? "paid" : "list") : real ? "estimate" : "illustration";
+  const basis: ShareBasis = fromList
+    ? back !== undefined
+      ? "paid"
+      : listFinal && pending === 0 && held === 0 && lapsed === 0
+        ? "final"
+        : "list"
+    : real
+      ? "estimate"
+      : "illustration";
   return {
     deposits,
     attend,

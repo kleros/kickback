@@ -430,6 +430,20 @@
 .og-mono {
   font-family: var(--kb-font-mono);
   font-size: 13px;
+  /* an address or hash keeps its own left-to-right order next to any right-to-left name */
+  unicode-bidi: isolate;
+  direction: ltr;
+}
+/* the turn-away dialog: each guest's name above their short address, the guests apart */
+.og-turn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.og-turn-list li {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 /* a short hash or wallet ("0x7052…e5d1 ↗") never breaks in the middle */
 .og-nowrap {

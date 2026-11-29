@@ -491,6 +491,19 @@ export function GuestsScreen() {
               block: r.created.block,
             }
           : { label: "Event", wallet: eventLink, detail: eventDetail, tx: "" },
+        // before the changes they led to: a same-block tie keeps the offer first in the stable sort below
+        ...r.handoverOffers.map((o) => ({
+          label: "Handover offered",
+          detail: `From ${getAddress(o.from)} to ${getAddress(o.to)}; ${
+            o.outcome === "accepted"
+              ? "accepted"
+              : o.outcome === "replaced"
+                ? "replaced by a later offer, never accepted"
+                : "not accepted yet"
+          }`,
+          tx: txUrl(o.tx),
+          block: o.block,
+        })),
         ...r.handovers.map((h) => ({
           label: "Organiser changed",
           detail: `From ${getAddress(h.from)} to ${getAddress(h.to)}`,
@@ -592,7 +605,8 @@ export function GuestsScreen() {
           },
         ]
       : steps;
-    const blob = new Blob([recordCsv([...rows, ...others], allSteps)], { type: "text/csv" });
+    // a UTF-8 byte-order mark first, so Excel reads names and the "·" in statuses as UTF-8, not Windows-1252
+    const blob = new Blob(["\uFEFF", recordCsv([...rows, ...others], allSteps)], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = recordFileName(info.eventName);
@@ -689,6 +703,7 @@ export function GuestsScreen() {
             ended={ended}
             beforeEnd={now < info.eventEnd}
             canTurnAway={open}
+            hasNames={Object.keys(luma.names).length > 0}
           />
         </GlassCard>
       )}
@@ -701,25 +716,27 @@ export function GuestsScreen() {
               ? `${lead}Until the event starts, you can turn anyone away: they get their ${assetText(info.depositAmount, info)} back in full and cannot deposit again.`
               : live
                 ? `${lead}Guests can only be turned away before the event starts, so let in every walk-in who has deposited.`
-                : nothingHeld
-                  ? guests.length === 0
-                    ? "Nobody deposited before the event ended."
-                    : `${lead}No guest had a deposit when the event ended, so there was nothing to confirm.`
-                  : closed === "cancelled"
+                : info.phase === 0 && now < info.eventStart
+                  ? `${lead}The event is about to start, so guests can no longer be turned away.`
+                  : nothingHeld
                     ? guests.length === 0
-                      ? "The event was cancelled before anyone deposited."
-                      : info.stakerCount > 0
-                        ? `${lead}The event was cancelled, so every guest who still has a deposit can withdraw it in full on the guest page.`
-                        : `${lead}The event was cancelled and every deposit has been returned.`
-                    : closed === "missed"
+                      ? "Nobody deposited before the event ended."
+                      : `${lead}No guest had a deposit when the event ended, so there was nothing to confirm.`
+                    : closed === "cancelled"
                       ? guests.length === 0
-                        ? "Nobody deposited before the event ended."
+                        ? "The event was cancelled before anyone deposited."
                         : info.stakerCount > 0
-                          ? `${lead}Attendance was not confirmed in time, so every guest who still has a deposit can withdraw it in full on the guest page.`
-                          : `${lead}Attendance was not confirmed in time, and every deposit has been returned.`
-                      : guests.length === 0
-                        ? "Nobody deposited before the event ended."
-                        : `${lead}Guests could only be turned away before the event started.`}
+                          ? `${lead}The event was cancelled, so every guest who still has a deposit can withdraw it in full on the guest page.`
+                          : `${lead}The event was cancelled and every deposit has been returned.`
+                      : closed === "missed"
+                        ? guests.length === 0
+                          ? "Nobody deposited before the event ended."
+                          : info.stakerCount > 0
+                            ? `${lead}Attendance was not confirmed in time, so every guest who still has a deposit can withdraw it in full on the guest page.`
+                            : `${lead}Attendance was not confirmed in time, and every deposit has been returned.`
+                        : guests.length === 0
+                          ? "Nobody deposited before the event ended."
+                          : `${lead}Guests could only be turned away before the event started.`}
           </p>
         </div>
         {guests.length > 0 && event.isOwner && !guests.some((g) => luma.nameOf(g.wallet)) && (
@@ -748,10 +765,12 @@ export function GuestsScreen() {
                       ? info.phase === 2
                         ? "Every guest with their deposit, refund, challenge and payout transactions."
                         : closed
-                          ? "Every guest with their transactions so far. Each refund is added as it happens."
+                          ? info.stakerCount === 0
+                            ? "Every guest with their deposit and refund transactions."
+                            : "Every guest with their transactions so far. Each refund is added as it happens."
                           : "Every guest with their transactions so far. Payouts are added once they are released."
                       : closed
-                        ? "The event's transactions so far."
+                        ? "The event's transactions."
                         : "The event's transactions so far. Each guest's deposit, refund and payout transactions are added as they happen."
                   : "Reading the transactions…"}
           </span>
@@ -915,13 +934,22 @@ export function GuestsScreen() {
             { label: "To refund", value: assetText(info.depositAmount * BigInt(first.length), info) },
           ]}
           extra={
-            <ul className="og-mono" style={{ overflowWrap: "anywhere" }}>
-              {first.map((g) => (
-                <li key={g.wallet}>
-                  {luma.nameOf(g.wallet) ? `${luma.nameOf(g.wallet)} · ` : ""}
-                  {g.wallet}
-                </li>
-              ))}
+            // each guest on its own: the name (body font) above a short address that never breaks; the full
+            // address is in the title
+            <ul className="og-turn-list">
+              {first.map((g) => {
+                const name = luma.nameOf(g.wallet);
+                return (
+                  <li key={g.wallet} title={g.wallet}>
+                    {name && (
+                      <bdi className="og-cell-name" title={name}>
+                        {name}
+                      </bdi>
+                    )}
+                    <span className="og-mono og-nowrap">{shortHex(g.wallet)}</span>
+                  </li>
+                );
+              })}
             </ul>
           }
           action={`Turn away ${guestsText(first.length)}`}
@@ -941,9 +969,13 @@ export function GuestsScreen() {
                 ? ""
                 : wallets.length === 1
                   ? " They were approved on Luma, so decline them there."
-                  : approved === 1
-                    ? " 1 of them was approved on Luma, so decline them there."
-                    : ` ${approved} of them were approved on Luma, so decline them there.`;
+                  : approved === wallets.length
+                    ? wallets.length === 2
+                      ? " Both were approved on Luma, so decline them there."
+                      : ` All ${approved} were approved on Luma, so decline them there.`
+                    : approved === 1
+                      ? " 1 of them was approved on Luma, so decline them there."
+                      : ` ${approved} of them were approved on Luma, so decline them there.`;
             setConfirm(false);
             // the ticks stay until the refund is confirmed: a cancel in the wallet keeps the selection
             event.run(
@@ -963,7 +995,7 @@ export function GuestsScreen() {
                 // the page was behind the chain (another tab or device turned them away first)
                 NotAStaker:
                   wallets.length === 1
-                    ? `${luma.nameOf(wallets[0]!) ?? shortHex(wallets[0]!)} was already turned away and refunded, perhaps from another tab or device. The list below is now up to date. Nothing was sent.`
+                    ? `${luma.nameOf(wallets[0]!) ? `\u2068${luma.nameOf(wallets[0]!)}\u2069` : shortHex(wallets[0]!)} was already turned away and refunded, perhaps from another tab or device. The list below is now up to date. Nothing was sent.`
                     : "One of these guests was already turned away and refunded, perhaps from another tab or device. The list below is now up to date: check the selection and send again. Nothing was sent.",
               },
               { pending: `Turning away ${guestsText(wallets.length)}… Waiting for confirmation.`, wallets },

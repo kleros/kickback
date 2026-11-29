@@ -235,6 +235,7 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
         ? {
             paidTx: mine.paid?.tx,
             txHash: mine.txHash,
+            challengeTx: mine.challengeTx,
             at: depositedAt.data,
             refundedAt: mine.refundedBlock === undefined ? undefined : refundedAt.data,
           }

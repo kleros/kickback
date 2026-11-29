@@ -303,11 +303,15 @@ button.kb-wallet-chip {
 .kb-wallet-item {
   padding: 10px 8px;
   border-radius: 8px;
-  color: var(--kb-err);
+  color: var(--kb-accent-text);
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   outline: none;
+}
+/* only Disconnect is destructive: "Switch to <network>" is the fix, in the accent colour */
+.kb-wallet-item.is-danger {
+  color: var(--kb-err);
 }
 .kb-wallet-item[data-focused],
 .kb-wallet-item[data-hovered] {

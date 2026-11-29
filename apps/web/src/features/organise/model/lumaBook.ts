@@ -148,10 +148,20 @@ export function writeTicks(contract: string, owner: string, ticks: readonly stri
   else remove(key(contract, "ticks", owner));
 }
 
-/** Forgets the saved check-in export and its ticks (names already added to the guest list stay). */
+/**
+ * Forgets the saved check-in export and its ticks. The names it added stay only while a Guests-tab export is
+ * loaded (that export names them too); with none, they go with it, so no name is left that nothing explains.
+ */
 export function forgetCheckin(contract: string, owner: string) {
   remove(key(contract, "checkin", owner));
   remove(key(contract, "ticks", owner));
+  if (readExport(contract, owner) === null) remove(key(contract, "names", owner));
+  window.dispatchEvent(new Event("kb-luma"));
+}
+
+/** Forgets the guests' names only (the exports, ticks and door checks stay). */
+export function forgetNames(contract: string, owner: string) {
+  remove(key(contract, "names", owner));
   window.dispatchEvent(new Event("kb-luma"));
 }
 

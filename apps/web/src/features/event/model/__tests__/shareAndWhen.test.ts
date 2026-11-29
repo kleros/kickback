@@ -49,6 +49,21 @@ describe("shareExample", () => {
     expect(shareExample(parseEther("0.01"), 4, undefined, 0).basis).toBe("estimate");
   });
 
+  it("the list is final once challenges have closed with nothing left open", () => {
+    const d = parseEther("0.01");
+    // 5 deposits, 4 on the list, window over, nothing waiting or with Kleros
+    expect(shareExample(d, 5, undefined, 4, 0, 0, 0, 0, 0, true).basis).toBe("final");
+    // window still open
+    expect(shareExample(d, 5, undefined, 4, 0, 0, 0, 0, 0, false).basis).toBe("list");
+    // a challenger the organiser did not answer in time is still added at the release
+    expect(shareExample(d, 5, undefined, 3, 0, 0, 0, 0, 1, true).basis).toBe("list");
+    // a case with Kleros or a challenge still waiting
+    expect(shareExample(d, 5, undefined, 3, 1, 0, 0, 0, 0, true).basis).toBe("list");
+    expect(shareExample(d, 5, undefined, 3, 0, 1, 0, 0, 0, true).basis).toBe("list");
+    // after the release, "paid" stays
+    expect(shareExample(d, 5, 1n, 4, 0, 0, 0, 0, 0, true).basis).toBe("paid");
+  });
+
   it("a challenge past its answer time counts as one more share, not as waiting or a no-show", () => {
     const d = parseEther("0.01");
     expect(shareExample(d, 4, undefined, 2, 0, 0, 0, 0, 1)).toMatchObject({

@@ -55,6 +55,8 @@ function LoadedEvent({ event, from }: { event: KickbackEvent; from?: string }) {
     event.capacity,
     event.phase === 1 || event.phase === 2 ? (event.ruledCases ?? 0) : 0,
     lapsed,
+    // the challenge window is over: with nothing left open, the list can no longer change (unknown time: not yet)
+    event.phase === 1 && chainNow !== undefined && !!event.challengeEndsAt && chainNow > event.challengeEndsAt,
   );
 
   // the fragment is set before the page has height; land on it once the section exists

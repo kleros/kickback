@@ -206,7 +206,9 @@ export function AttendanceScreen() {
             {allPaid && open === 0
               ? n === 1
                 ? "Payouts have been released and the attendee has been paid."
-                : `Payouts have been released and all ${who} have been paid.`
+                : n === 2
+                  ? "Payouts have been released and both attendees have been paid."
+                  : `Payouts have been released and all ${who} have been paid.`
               : n === 1
                 ? "Payouts have been released: 1 attendee gets the deposits."
                 : `Payouts have been released: ${who} share the deposits.`}
@@ -522,7 +524,13 @@ export function AttendanceScreen() {
             {plan.skipped.map((s) => (
               <li key={s.row}>
                 Spreadsheet row {s.row}
-                {s.name ? ` · ${s.name}` : ""} · {SKIP_TEXT[s.reason]}
+                {s.name && (
+                  <>
+                    {" · "}
+                    <bdi>{s.name}</bdi>
+                  </>
+                )}{" "}
+                · {SKIP_TEXT[s.reason]}
                 {s.wallet && (
                   <>
                     {" · "}
@@ -611,7 +619,7 @@ export function AttendanceScreen() {
             <div key={w} className="og-row" data-testid="attendance-row">
               <div className="og-row-main">
                 <span className="og-cell-wallet" title={w}>
-                  {luma.nameOf(w) && <span className="og-cell-name">{luma.nameOf(w)}</span>}
+                  {luma.nameOf(w) && <bdi className="og-cell-name">{luma.nameOf(w)}</bdi>}
                   <span className="og-mono">{shortHex(w)}</span>
                 </span>
                 <span className="og-cell-hide" />

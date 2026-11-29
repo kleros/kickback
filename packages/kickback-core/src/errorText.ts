@@ -210,7 +210,11 @@ export function errorText(error: unknown, abi: Abi = PRESENCE_ERRORS_ABI, opts: 
     /rate.?limit|could not coalesce|too many requests/i.test(brief)
   )
     return "The network connection is busy (rate limited). Wait a minute and try again. Nothing was sent.";
-  if (objs.some((o) => o instanceof InsufficientFundsError) || /insufficient funds/i.test(brief))
+  // nodes word it differently: "insufficient funds" (geth), "sender doesn't have enough funds" (Hardhat)
+  if (
+    objs.some((o) => o instanceof InsufficientFundsError) ||
+    /insufficient funds|enough funds|insufficient balance/i.test(brief)
+  )
     return "This wallet does not have enough ETH for this (amount plus network fee).";
   if (objs.some((o) => o instanceof TimeoutError) || codes.includes("TIMEOUT"))
     return "The network did not answer in time. Check the link of the last transaction you sent before trying again.";

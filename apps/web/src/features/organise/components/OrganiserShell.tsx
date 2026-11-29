@@ -4,10 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-import type { Address } from "viem";
+import { isAddressEqual, zeroAddress, type Address } from "viem";
 
 import { Refusal } from "@/components/Refusal";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { GradientButton } from "@/components/ui/GradientButton";
 import { SegmentedNav } from "@/components/ui/SegmentedNav";
 import { ConnectWallet } from "@/components/wallet/ConnectWallet";
 
@@ -15,6 +16,7 @@ import { EventRefused } from "@/lib/presence";
 
 import { paths } from "@/config/paths";
 
+import { Messages } from "./Messages";
 import { PhasePill, TxLink } from "./parts";
 import {
   isEventAddress,
@@ -23,6 +25,7 @@ import {
   type OrganiserEvent,
 } from "../hooks/useOrganiserEvent";
 import { shortHex } from "../model/view";
+import { tx } from "../operations/tx";
 
 export const organiserTabs = (address: string) => [
   { href: paths.organiseEvent.getHref(address), label: "Overview" },
@@ -130,6 +133,13 @@ export function ShellView({
         </p>
       </div>
     );
+  // the connected wallet was offered this event (transferOwnership): it can accept here, still without seeing the event
+  const offered =
+    locked &&
+    !!data &&
+    !!event.account &&
+    data.event.pendingOwner.toLowerCase() !== zeroAddress &&
+    isAddressEqual(event.account, data.event.pendingOwner);
   if (locked)
     return (
       <div className="og-page og-narrow" data-testid="organiser-locked">
@@ -140,7 +150,42 @@ export function ShellView({
         </div>
         <section className="og-card og-locked flex flex-col gap-3">
           <h1 className="og-h2">Only the organiser can open this page</h1>
-          {!event.connected ? (
+          {offered ? (
+            <>
+              <p className="og-note" data-testid="handover-offered">
+                This event&apos;s organiser offered it to this wallet. Accept the handover to manage it.
+              </p>
+              {!event.onChain ? (
+                <div className="og-actions">
+                  <p className="og-note">Your wallet is on another network.</p>
+                  <ConnectWallet className="is-quiet" />
+                </div>
+              ) : (
+                <div className="og-actions">
+                  <GradientButton
+                    isDisabled={event.busy}
+                    data-testid="accept-handover"
+                    onPress={() =>
+                      event.run(
+                        "Accept handover",
+                        () => tx.acceptOwnership(address),
+                        "You are now this event's organiser.",
+                        undefined,
+                        {
+                          NotPendingOwner:
+                            "This wallet is no longer offered this event. The organiser may have offered it to another wallet. Nothing was sent.",
+                        },
+                        { pending: "Accepting the handover… Waiting for confirmation." },
+                      )
+                    }
+                  >
+                    Accept the handover
+                  </GradientButton>
+                </div>
+              )}
+              <Messages event={event} />
+            </>
+          ) : !event.connected ? (
             <>
               <p className="og-note">Connect this event&apos;s organiser wallet to manage it.</p>
               <div className="og-actions">

@@ -51,6 +51,8 @@ export const GALLERY_STATES = [
   "on-list-late",
   "token-fee",
   "token-unsure",
+  "closed-failed",
+  "full-failed",
 ] as const;
 
 export type GalleryState = (typeof GALLERY_STATES)[number];
@@ -199,6 +201,8 @@ export function galleryInput(state: GalleryState): DepositInput {
     case "challenged":
       return {
         ...listed,
+        history: { txHash: TX, challengeTx: TX },
+        timeText: () => "Wed 30 Dec, 23:59 GMT",
         guest: guest({
           challenge: {
             state: 1,
@@ -277,6 +281,19 @@ export function galleryInput(state: GalleryState): DepositInput {
       return { ...b, wallet: { ...b.wallet, ...disconnected }, chainNow: b.eventEnd + 60, history: undefined };
     case "full":
       return { ...b, capacity: 40, stakerCount: 40 };
+    case "closed-failed":
+      return {
+        ...b,
+        chainNow: b.eventEnd + 1,
+        send: { account: WALLET, status: "error", errorKind: "reverted", hash: TX },
+      };
+    case "full-failed":
+      return {
+        ...b,
+        capacity: 40,
+        stakerCount: 40,
+        send: { account: WALLET, status: "error", errorKind: "reverted", hash: TX },
+      };
     case "full-visitor":
       return { ...b, wallet: { ...b.wallet, ...disconnected }, capacity: 40, stakerCount: 40, history: undefined };
     case "restoring":

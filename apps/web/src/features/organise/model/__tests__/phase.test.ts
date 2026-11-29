@@ -71,6 +71,7 @@ describe("casesLine", () => {
   it("counts ruled cases and cases still with the jurors", () => {
     expect(casesLine(1, 1)).toBe("The Kleros case has been ruled and is ready to settle on the Payout tab.");
     expect(casesLine(3, 3)).toBe("All 3 Kleros cases have been ruled and are ready to settle on the Payout tab.");
+    expect(casesLine(2, 2)).toBe("Both Kleros cases have been ruled and are ready to settle on the Payout tab.");
     expect(casesLine(2, 1)).toBe(
       "1 ruling is ready to settle on the Payout tab; 1 case is still waiting for the jurors.",
     );

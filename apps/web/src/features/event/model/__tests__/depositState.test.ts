@@ -563,7 +563,7 @@ describe("depositState, round 7 fixes", () => {
     expect(view.button).toBe("Settle the ruling");
     expect(view.lines.map((l) => l.text)).toEqual([
       "Kleros has ruled on a case. Anyone can settle it.",
-      "Then payouts can be released.",
+      "Settle it first so it counts in the split.",
     ]);
     // none ruled: the release as before
     expect(depositState({ ...r, openCases: 1 }).key).toBe("release");
@@ -916,9 +916,12 @@ describe("depositState: round 10 fixes", () => {
       timeText: () => "Tue 1 Dec, 09:27 GMT",
       release: { expired: [], blocked: true, pending: 2, releasableAt: o.chainNow! + 80_000 },
     };
-    expect(texts(depositState(late))).toEqual(["You are on the list.", "Payouts can start by Tue 1 Dec, 09:27 GMT."]);
+    expect(texts(depositState(late))).toEqual([
+      "You are on the list.",
+      "Payouts can start after Tue 1 Dec, 09:27 GMT.",
+    ]);
     const one = depositState({ ...late, release: { ...late.release, pending: 1 } });
-    expect(texts(one)[1]).toBe("Payouts can start by Tue 1 Dec, 09:27 GMT.");
+    expect(texts(one)[1]).toBe("Payouts can start after Tue 1 Dec, 09:27 GMT.");
     // unknown: the plain line
     expect(texts(depositState({ ...late, release: undefined }))[1]).toBe("Challenges have closed. Payouts come next.");
     // a visitor without a wallet
@@ -926,7 +929,7 @@ describe("depositState: round 10 fixes", () => {
       ...late,
       wallet: { ...late.wallet, status: "disconnected", address: undefined, chainId: undefined },
     });
-    expect(texts(visitor)[0]).toBe("Payouts can start by Tue 1 Dec, 09:27 GMT.");
+    expect(texts(visitor)[0]).toBe("Payouts can start after Tue 1 Dec, 09:27 GMT.");
   });
 
   describe("a token the contract cannot take", () => {
@@ -980,4 +983,103 @@ describe("depositState: round 10 fixes", () => {
   });
 
   void OTHER;
+});
+
+describe("a deposit that failed once deposits closed or the event filled", () => {
+  const texts = (v: ReturnType<typeof depositState>) => v.lines.map((l) => l.text);
+  const reverted = {
+    account: FIXTURE.wallet,
+    status: "error" as const,
+    errorKind: "reverted" as const,
+    hash: FIXTURE.tx,
+  };
+  const refused = { account: FIXTURE.wallet, status: "error" as const, errorKind: "refused" as const };
+
+  it("a revert after the end: says it failed, links it, and names the fee", () => {
+    const b = baseInput();
+    const view = depositState({ ...b, chainNow: b.eventEnd + 1, send: reverted });
+    expect(view.key).toBe("closed");
+    expect(view.label).toBe("Deposit failed");
+    expect(texts(view)).toEqual(["Too late: deposits closed.", "Your 0.01 ETH stayed in your wallet."]);
+    expect(view.lines[0]!.link?.href).toContain(FIXTURE.tx);
+    expect(view.foot).toBe("Only the network fee was spent.");
+    expect(view.button).toBe("Deposits closed");
+  });
+
+  it("a revert once full", () => {
+    const view = depositState({ ...baseInput(), capacity: 40, stakerCount: 40, send: reverted });
+    expect(view.key).toBe("full");
+    expect(texts(view)[0]).toBe("Too late: the event filled up.");
+    expect(view.button).toBe("Event full");
+  });
+
+  it("a refusal after the end: nothing was sent, so no fee and no link", () => {
+    const b = baseInput();
+    const view = depositState({ ...b, chainNow: b.eventEnd + 1, send: refused });
+    expect(view.label).toBe("Not sent");
+    expect(texts(view)).toEqual(["Deposits are closed.", "Your 0.01 ETH stayed in your wallet."]);
+    expect(view.lines[0]!.link).toBeUndefined();
+    expect(view.foot).toBeNull();
+  });
+
+  it("an ordinary failed deposit links its transaction", () => {
+    const view = depositState({ ...baseInput(), send: reverted });
+    expect(view.key).toBe("failed");
+    expect(view.lines[1]!.link?.href).toContain(FIXTURE.tx);
+  });
+});
+
+describe("a turned-away guest's card after deposits close", () => {
+  const texts = (v: ReturnType<typeof depositState>) => v.lines.map((l) => l.text);
+  const all = (v: ReturnType<typeof depositState>) => [...texts(v), v.foot];
+  // no refund link: the rule takes the second line
+  const turned = (over: Partial<DepositInput> = {}): DepositInput => {
+    const b = galleryInput("refunded");
+    return { ...b, history: { refundedAt: b.history!.refundedAt }, ...over };
+  };
+
+  it("while deposits are open it keeps the rule", () => {
+    expect(texts(depositState(turned()))).toContain("This wallet cannot deposit again.");
+  });
+
+  it("on a cancelled event it says so instead", () => {
+    const view = depositState(turned({ phase: 3 }));
+    expect(all(view)).not.toContain("This wallet cannot deposit again.");
+    expect(texts(view)).toContain("The organiser cancelled the event.");
+  });
+
+  it("after the end it drops the rule", () => {
+    const b = turned();
+    const view = depositState({ ...b, chainNow: b.eventEnd + 1 });
+    expect(all(view)).not.toContain("This wallet cannot deposit again.");
+    expect(view.button).toBe("Deposit returned");
+  });
+
+  it("with a refund link, the free slot is the foot", () => {
+    const b = galleryInput("refunded");
+    expect(depositState(b).foot).toBe("This wallet cannot deposit again.");
+    expect(depositState({ ...b, phase: 3 }).foot).toBe("The organiser cancelled the event.");
+    expect(depositState({ ...b, chainNow: b.eventEnd + 1 }).foot).toBeNull();
+  });
+});
+
+describe("the challenge transaction on the guest card", () => {
+  it("the challenged card links the fee's transaction", () => {
+    const view = depositState(galleryInput("challenged"));
+    expect(view.key).toBe("challenged");
+    expect(view.lines[0]!.link?.label).toBe("Transaction");
+    expect(view.lines[0]!.link?.href).toContain(FIXTURE.tx);
+  });
+
+  it("a guest Kleros ruled did not come keeps the deposit and challenge transactions", () => {
+    const d = galleryInput("not-attended");
+    const view = depositState({
+      ...d,
+      history: { txHash: FIXTURE.tx, challengeTx: FIXTURE.tx },
+      guest: { ...d.guest!, challenge: { ...d.guest!.challenge, state: 3, ruling: 2 } },
+    });
+    expect(view.key).toBe("not-attended");
+    expect(view.lines[1]!.link?.label).toBe("Deposit");
+    expect(view.lines[1]!.link2?.label).toBe("Challenge");
+  });
 });

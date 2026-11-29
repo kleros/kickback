@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   addNames,
+  forgetCheckin,
+  forgetNames,
   markChecked,
   readChecked,
   readExport,
   readNames,
   readTicks,
+  writeCheckin,
   writeExport,
   writeTicks,
 } from "../lumaBook";
@@ -40,5 +43,33 @@ describe("lumaBook: data belongs to the organiser wallet that loaded it", () => 
     expect(readTicks(EV, ALICE)).toEqual([GUEST.toLowerCase()]);
     expect(window.localStorage.getItem(`kb:luma:ticks:${EV.toLowerCase()}`)).toBeNull();
     expect(readTicks(EV, DAVE)).toBeNull();
+  });
+});
+
+describe("lumaBook: names never outlive what they came from", () => {
+  beforeEach(() => window.localStorage.clear());
+  const erin = [{ wallet: GUEST, name: "Erin", email: "erin@example.com", luma: "approved" as const }];
+
+  it("forgetting the check-in list also forgets its names when no Guests-tab export is loaded", () => {
+    writeCheckin(EV, ALICE, { name: "checkin.csv", text: "x", at: 1 });
+    addNames(EV, ALICE, erin);
+    forgetCheckin(EV, ALICE);
+    expect(readNames(EV, ALICE)).toEqual({});
+  });
+
+  it("keeps the names while a Guests-tab export is loaded", () => {
+    writeExport(EV, ALICE, { name: "luma.csv", text: "x", at: 1 });
+    writeCheckin(EV, ALICE, { name: "checkin.csv", text: "x", at: 1 });
+    addNames(EV, ALICE, erin);
+    forgetCheckin(EV, ALICE);
+    expect(readNames(EV, ALICE)[GUEST.toLowerCase()]?.name).toBe("Erin");
+  });
+
+  it("forgetNames forgets the names only", () => {
+    writeExport(EV, ALICE, { name: "luma.csv", text: "x", at: 1 });
+    addNames(EV, ALICE, erin);
+    forgetNames(EV, ALICE);
+    expect(readNames(EV, ALICE)).toEqual({});
+    expect(readExport(EV, ALICE)).not.toBeNull();
   });
 });

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { presenceEventAbi } from "@kickback/contracts";
 import { BATCH_SIZE } from "@kickback/core";
 import { getAddress, parseEventLogs, zeroAddress, type Address, type TransactionReceipt } from "viem";
-import { usePublicClient } from "wagmi";
+import { useBalance, useGasPrice, usePublicClient } from "wagmi";
 
 import { GlassCard } from "@/components/ui/GlassCard";
 import { GradientButton } from "@/components/ui/GradientButton";
@@ -48,6 +48,13 @@ export function PayoutScreen() {
   const record = useEventRecord(event.address);
   const luma = useLumaBook(event.address, event.isOwner ? event.account : undefined, event.isOwner);
   const client = usePublicClient({ chainId: DEFAULT_CHAIN_ID });
+  // the connected wallet's ETH and the gas price: "Send to Kleros" says before any press when the fee cannot be paid
+  const balance = useBalance({
+    address: event.account,
+    chainId: DEFAULT_CHAIN_ID,
+    query: { enabled: !!event.account && event.onChain, refetchInterval: 10_000 },
+  }).data?.value;
+  const gasPrice = useGasPrice({ chainId: DEFAULT_CHAIN_ID, query: { refetchInterval: 30_000 } }).data;
   const [confirm, setConfirm] = useState<"release" | null>(null);
   // where the last action's result is shown: the challenge row it came from (its lower-case wallet), or "tab"
   const [target, setTarget] = useState<string | null>(null);
@@ -98,7 +105,8 @@ export function PayoutScreen() {
   const deciding = info.openCases - ruledCount;
   const counting = pending + deciding;
   // a ruling other than "came" (1) splits the held share among the attendees once it is settled
-  const ruledWho = (r: number | undefined) => (r === 1 ? "it goes to the guest" : "it is split among the attendees");
+  const ruledWho = (r: number | undefined) =>
+    r === 1 ? "its share goes to the guest" : "its share is split among the attendees";
   // before the release nothing is held yet: a share is set aside only for a case still open when payouts are released
   const beforeRelease = info.phase === 1;
   // a held share can only raise the share: a case still with Kleros, or a ruled case other than "came"
@@ -134,16 +142,51 @@ export function PayoutScreen() {
         : `settle the ${ruledCount} ruled cases before releasing, or a share will be held for each`
       : ruledCount === 1
         ? `a share is held for the ruled case until it is settled (then ${ruledWho(ruledCases[0]?.ruling)})`
-        : `a share is held for each of the ${ruledCount} ruled cases until it is settled`) +
+        : `a share is held for each of the ${ruledCount} ruled cases until each is settled`) +
       (deciding === 0 && ruledRises ? rise : "");
   const heldParts = info.openCases > 0 ? [decidingText, ruledText] : [];
+  // after the release: what each held share still waits for (the jurors, or someone to settle a ruled case)
+  const caseCount = (n: number) => (n === 1 ? "1 case" : `${n} cases`);
+  const heldUntil =
+    info.openCases === 0
+      ? ""
+      : ruledCount === 0
+        ? info.openCases === 1
+          ? " A share is held for the Kleros case until it is decided and settled."
+          : " A share is held for each Kleros case until it is decided and settled."
+        : deciding === 0
+          ? ruledCount === 1
+            ? " A share is held for the ruled Kleros case until someone settles it."
+            : ` A share is held for each of the ${ruledCount} ruled Kleros cases until someone settles it.`
+          : ` A share is held for each open Kleros case: for the ${caseCount(deciding)} still with the jurors until Kleros decides, and for the ${caseCount(ruledCount)} already ruled until someone settles ${ruledCount === 1 ? "it" : "them"}.`;
+  // before the release: nothing is held yet, a share will be for each case still open then
+  const heldAtRelease =
+    info.openCases === 0
+      ? ""
+      : deciding === 0
+        ? ruledCount === 1
+          ? " Settle the ruled case first so its result counts in the split, or a share will be held for it until someone settles it."
+          : ` Settle the ${ruledCount} ruled cases first so their results count in the split, or a share will be held for each until someone settles it.`
+        : (info.openCases === 1
+            ? " A share will be held for the Kleros case if it is still open at release."
+            : " A share will be held for each Kleros case still open at release.") +
+          (ruledCount === 1
+            ? " Settle the ruled case first so its result counts in the split."
+            : ruledCount > 1
+              ? " Settle the ruled cases first so their results count in the split."
+              : "");
   // open cases with a final "came" ruling: their held share goes to that guest, so they never raise the share
   const cameRuled = Math.min(cameRuledCount(disputed), info.openCases);
   const rising = info.openCases - cameRuled;
   /** "Ada Lovelace · " when the Luma export names the wallet; nothing otherwise (no placeholder dash). */
   const namePrefix = (w: string) => {
     const n = luma.nameOf(w)?.trim();
-    return n ? `${n} · ` : null;
+    // isolated, so a right-to-left name never reorders the address after it
+    return n ? (
+      <>
+        <bdi>{n}</bdi> ·{" "}
+      </>
+    ) : null;
   };
   const fmt = (units: bigint) => assetText(units, info);
   /**
@@ -314,7 +357,7 @@ export function PayoutScreen() {
                 {data.refundRefused.map((w) => (
                   <li key={w} title={w}>
                     {namePrefix(w)}
-                    <span className="og-mono">{shortHex(w)}</span>
+                    <span className="og-mono og-nowrap">{shortHex(w)}</span>
                   </li>
                 ))}
               </ul>
@@ -338,7 +381,7 @@ export function PayoutScreen() {
                   {refunds.map(({ wallet, p }) => (
                     <li key={`${p.tx}-${wallet}`} title={wallet} data-testid="refund-row">
                       {namePrefix(wallet)}
-                      <span className="og-mono">{shortHex(wallet)}</span> · {fmt(p.amount)}
+                      <span className="og-mono og-nowrap">{shortHex(wallet)}</span> · {fmt(p.amount)}
                       {refundVia(p) ? ` · ${refundVia(p)}` : ""} · <TxLink tx={p.tx} />
                     </li>
                   ))}
@@ -358,7 +401,7 @@ export function PayoutScreen() {
                 {data.booked.map((w) => (
                   <li key={w} title={w}>
                     {namePrefix(w)}
-                    <span className="og-mono">{shortHex(w)}</span>
+                    <span className="og-mono og-nowrap">{shortHex(w)}</span>
                   </li>
                 ))}
               </ul>
@@ -409,14 +452,23 @@ export function PayoutScreen() {
                 value: String(attendeesAfter),
                 note:
                   info.phase === 1 && (counting > 0 || ruledCount > 0)
-                    ? [
-                        counting > 0 &&
-                          `plus ${counting} ${counting === 1 ? "challenging guest" : "challenging guests"} counted in the split`,
-                        ruledCount > 0 &&
-                          `${counting > 0 ? "and " : "plus "}${ruledCount} ${ruledCount === 1 ? "ruling" : "rulings"} waiting to be settled${counting > 0 ? "" : ", counted in the split"}`,
-                      ]
-                        .filter(Boolean)
-                        .join(" ")
+                    ? (() => {
+                        const parts = [
+                          counting > 0 && `${counting} ${counting === 1 ? "challenging guest" : "challenging guests"}`,
+                          ruledCount > 0 &&
+                            `${ruledCount} ${ruledCount === 1 ? "ruling" : "rulings"} waiting to be settled`,
+                        ].filter(Boolean);
+                        // "counted in the split" once, at the end, for every part
+                        return `plus ${parts.join(" and ")}${
+                          parts.length > 1
+                            ? counting + ruledCount === 2
+                              ? ", both"
+                              : ", all"
+                            : ruledCount > 0
+                              ? ","
+                              : ""
+                        } counted in the split`;
+                      })()
                     : undefined,
               },
               {
@@ -464,6 +516,11 @@ export function PayoutScreen() {
                 const canMatch = c.state === 1 && now <= c.matchEndsAt && info.phase === 1;
                 // the organiser's own challenge of their own list: only adding them makes sense, never a Kleros case
                 const selfChallenge = c.wallet.toLowerCase() === info.owner.toLowerCase();
+                // the fee plus about 300k gas for opening the case; unknown balance: never blocked (the send checks)
+                const shortForKleros =
+                  canMatch &&
+                  balance !== undefined &&
+                  balance < c.deposit + (gasPrice !== undefined ? gasPrice * 300_000n : 0n);
                 const tooLateText = event.isOwner
                   ? "Your time to answer this challenge ended, so this guest will be added when payouts are released. Nothing was sent."
                   : "The organiser's time to answer this challenge ended, so this guest will be added when payouts are released. Nothing was sent.";
@@ -580,7 +637,7 @@ export function PayoutScreen() {
                     <div className="flex flex-col gap-1">
                       <span title={c.wallet} className="[overflow-wrap:anywhere]">
                         {name && <b className="mr-2">{name}</b>}
-                        <span className="og-mono">{shortHex(c.wallet)}</span>
+                        <span className="og-mono og-nowrap">{shortHex(c.wallet)}</span>
                       </span>
                       <span className="og-note">{status}</span>
                     </div>
@@ -669,7 +726,7 @@ export function PayoutScreen() {
                             {!selfChallenge && (
                               <GradientButton
                                 className="is-quiet"
-                                isDisabled={!canActAsAnyone}
+                                isDisabled={!canActAsAnyone || shortForKleros}
                                 onPress={() =>
                                   act(
                                     c.wallet.toLowerCase(),
@@ -678,6 +735,14 @@ export function PayoutScreen() {
                                       // the answer time may have ended since the page was read: say so before any upload
                                       const block = await client!.getBlock();
                                       if (block.timestamp > BigInt(c.matchEndsAt)) throw new Error(tooLateText);
+                                      // too little ETH for the fee: say so before anything is uploaded
+                                      if (event.account) {
+                                        const has = await client!.getBalance({ address: event.account });
+                                        if (has < c.deposit)
+                                          throw new Error(
+                                            "This wallet does not have enough ETH for this (amount plus network fee). Nothing was sent.",
+                                          );
+                                      }
                                       // the jurors must be able to read the case: pin its text before it opens
                                       await publishCase(client!, info.contract, c.wallet);
                                       return tx.matchChallenge(info.contract, c.wallet, c.deposit);
@@ -693,6 +758,11 @@ export function PayoutScreen() {
                               >
                                 {`Send to Kleros · ${ethText(c.deposit)}`}
                               </GradientButton>
+                            )}
+                            {!selfChallenge && shortForKleros && balance !== undefined && (
+                              <p className="og-note" data-testid="kleros-short">
+                                {`Your wallet has ${ethText(balance)}; sending the case to Kleros needs ${ethText(c.deposit)} plus the network fee.`}
+                              </p>
                             )}
                           </>
                         )}
@@ -751,12 +821,7 @@ export function PayoutScreen() {
               <h3 className="og-h2">Release payouts</h3>
               <p className="og-lede">
                 Splits all the deposits among the attendees.
-                {info.openCases === 1
-                  ? " A share is held for the Kleros case until it is decided or settled."
-                  : info.openCases > 1
-                    ? " A share is held for each Kleros case until it is decided or settled."
-                    : ""}
-                {ruledCount > 0 ? " Settle ruled cases first so their result counts in the split." : ""}
+                {heldAtRelease}
                 {now > info.challengeEndsAt && stillOpen.length > 0
                   ? " Anyone can release payouts once every challenge has been answered or its answer time has passed."
                   : " Anyone can release payouts once the challenge window is over."}
@@ -834,7 +899,7 @@ export function PayoutScreen() {
                     {data.unpaid.map((u) => (
                       <li key={u.wallet} title={u.wallet}>
                         {namePrefix(u.wallet)}
-                        <span className="og-mono">{shortHex(u.wallet)}</span> · {fmt(u.owed)}
+                        <span className="og-mono og-nowrap">{shortHex(u.wallet)}</span> · {fmt(u.owed)}
                         {u.partlyPaid ? " (the rest of their share)" : ""}
                       </li>
                     ))}
@@ -889,8 +954,7 @@ export function PayoutScreen() {
                     (data.refused.length === 1
                       ? " One attendee's wallet refused its payment. It can still be claimed on the guest page."
                       : ` ${data.refused.length} attendees' wallets refused their payments. These can still be claimed on the guest page.`)}
-                  {info.openCases === 1 && " A share is held for the Kleros case until it is decided or settled."}
-                  {info.openCases > 1 && " A share is held for each Kleros case until it is decided or settled."}
+                  {heldUntil}
                 </p>
               )}
               {target === "tab" && (

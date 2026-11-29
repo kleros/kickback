@@ -7,7 +7,7 @@ import { Button } from "react-aria-components";
 import { CopyTextButton } from "@/components/ui/CopyButton";
 
 import { CSV_ERROR, ErrorLine, FilePick } from "./parts";
-import { forgetLuma, readExport, writeExport } from "../model/lumaBook";
+import { forgetLuma, forgetNames, readExport, writeExport } from "../model/lumaBook";
 import { hasWalletColumn, matchLuma, type LumaMatchRow } from "../model/lumaMatch";
 import { shortHex, when } from "../model/view";
 
@@ -32,6 +32,7 @@ export function LumaMatch({
   ended = false,
   beforeEnd = false,
   canTurnAway = false,
+  hasNames = false,
 }: {
   /** The event: the last export loaded for it is kept in this browser. */
   contract?: string;
@@ -50,6 +51,8 @@ export function LumaMatch({
   beforeEnd?: boolean;
   /** Guests can still be turned away (before the start): a deposit with no Luma request can be refunded. */
   canTurnAway?: boolean;
+  /** Names are kept for this event in this browser (from this export, or from the Attendance tab's check-in list). */
+  hasNames?: boolean;
   /** Called with the parsed rows, so names can be shown next to wallets on this device. */
   onRows?: (rows: readonly LumaMatchRow[]) => void;
 }) {
@@ -162,6 +165,14 @@ export function LumaMatch({
               Forget this export
             </Button>
           )}
+        </p>
+      )}
+      {!csv && hasNames && contract && owner && (
+        <p className="og-note" data-testid="luma-names-from-checkin">
+          Names on this list came from the check-in list loaded on the Attendance tab. They stay in this browser only.{" "}
+          <Button className="kb-link kb-tap" onPress={() => forgetNames(contract, owner)}>
+            Forget these names
+          </Button>
         </p>
       )}
       {rows && noWalletCol && (

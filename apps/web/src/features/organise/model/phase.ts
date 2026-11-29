@@ -154,7 +154,7 @@ export const NEXT_STEP: Record<Phase, NextStep> = {
  */
 export function casesLine(total: number, ready: number): string {
   if (ready >= total)
-    return `${total === 1 ? "The Kleros case has been ruled and is" : `All ${total} Kleros cases have been ruled and are`} ready to settle on the Payout tab.`;
+    return `${total === 1 ? "The Kleros case has been ruled and is" : total === 2 ? "Both Kleros cases have been ruled and are" : `All ${total} Kleros cases have been ruled and are`} ready to settle on the Payout tab.`;
   return `${ready === 1 ? "1 ruling is" : `${ready} rulings are`} ready to settle on the Payout tab; ${total - ready === 1 ? "1 case is" : `${total - ready} cases are`} still waiting for the jurors.`;
 }
 

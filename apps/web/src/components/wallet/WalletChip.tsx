@@ -59,7 +59,7 @@ export function WalletChip() {
               {`Switch to ${DEFAULT_CHAIN.name}`}
             </MenuItem>
           )}
-          <MenuItem className="kb-wallet-item" data-testid="disconnect" onAction={() => disconnect()}>
+          <MenuItem className="kb-wallet-item is-danger" data-testid="disconnect" onAction={() => disconnect()}>
             Disconnect
           </MenuItem>
         </Menu>

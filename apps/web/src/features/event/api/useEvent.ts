@@ -86,10 +86,11 @@ const DEPOSITED = getAbiItem({ abi: presenceEventAbi, name: "Deposited" });
 const REJECTED = getAbiItem({ abi: presenceEventAbi, name: "Rejected" });
 const PAID = getAbiItem({ abi: presenceEventAbi, name: "Paid" });
 const HELD_SPLIT = getAbiItem({ abi: presenceEventAbi, name: "HeldShareSplit" });
+const CHALLENGED = getAbiItem({ abi: presenceEventAbi, name: "Challenged" });
 
 export const depositsKey = (contract: string) => ["event-deposits", DEFAULT_CHAIN_ID, contract.toLowerCase()] as const;
 
-/** Deposit, turn-away and payment logs, from `fromBlock` (the event's creation, or the factory's deploy). */
+/** Deposit, turn-away, payment and challenge logs, from `fromBlock` (the event's creation, or the factory's deploy). */
 export function useEventDeposits(contract: Address | undefined, fromBlock: number | undefined) {
   const client = usePublicClient({ chainId: DEFAULT_CHAIN_ID });
 
@@ -104,7 +105,7 @@ export function useEventDeposits(contract: Address | undefined, fromBlock: numbe
           getLogs: ({ fromBlock: a, toBlock: b }) =>
             client!.getLogs({
               address: contract!,
-              events: [DEPOSITED, REJECTED, PAID, HELD_SPLIT],
+              events: [DEPOSITED, REJECTED, PAID, HELD_SPLIT, CHALLENGED],
               fromBlock: a,
               toBlock: b,
             }),

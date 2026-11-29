@@ -328,8 +328,38 @@ export function OverviewScreen({ court }: { court: string }) {
               : null;
 
   const cancelled = info.phase === 3;
-  // the start in the right tense: past once it has passed, "was to start" for an event cancelled before it
-  const startVerb = now >= info.eventStart ? "started" : cancelled ? "was to start" : "starts";
+  // the times in the right tense: an event cancelled before its start (or end) never started (or ended); while the
+  // cancellation's time is still being read, a neutral "Planned" rather than a wrong tense
+  const cancelTime = cancelled ? cancelledAt : undefined;
+  const cancelUnknown = cancelled && cancelTime === undefined;
+  const offBeforeStart = cancelled && cancelTime !== undefined && cancelTime < info.eventStart;
+  const offBeforeEnd = cancelled && cancelTime !== undefined && cancelTime < info.eventEnd;
+  const startLabel = offBeforeStart
+    ? "Was to start"
+    : cancelUnknown
+      ? "Planned start"
+      : now >= info.eventStart
+        ? "Started"
+        : "Starts";
+  const endLabel = cancelled
+    ? offBeforeEnd
+      ? "Was to end"
+      : cancelUnknown
+        ? "Planned end"
+        : "Ended"
+    : now >= info.eventEnd
+      ? "Ended · deposits closed"
+      : "Ends · deposits close";
+  const startVerb =
+    offBeforeStart || (cancelled && now < info.eventStart)
+      ? "was to start"
+      : now >= info.eventStart
+        ? "started"
+        : "starts";
+  // the handover offer still waiting, for its transaction
+  const offer = record.data?.handoverOffers.find(
+    (o) => o.outcome === "pending" && info.pendingOwner && o.to.toLowerCase() === info.pendingOwner.toLowerCase(),
+  );
   // the pages show times in the device's zone: say so when the event was created for another one
   const zoneNote =
     zones?.event && zoneLabel(zones.event, info.eventStart) !== zoneLabel(zones.device, info.eventStart)
@@ -423,7 +453,11 @@ export function OverviewScreen({ court }: { court: string }) {
           },
           { label: "Open challenges", value: <NumberPop value={String(open)} still /> },
           ...(lapsed > 0 ? [{ label: "To be added at release", value: String(lapsed) }] : []),
-          { label: "Deposits held", value: assetText(info.reservedPool, info) },
+          // after the release, what is still owed to attendees (shares are rounded down, so it may read "≈")
+          {
+            label: info.phase === 2 ? "Still to pay out" : "Deposits held",
+            value: assetText(info.reservedPool, info),
+          },
         ]}
       />
       <section className="flex flex-col gap-2">
@@ -437,18 +471,9 @@ export function OverviewScreen({ court }: { court: string }) {
           rows={[
             { label: "Deposit", value: assetText(info.depositAmount, info) },
             { label: "Capacity", value: info.capacity ? String(info.capacity) : "No limit" },
-            { label: "Starts", value: when(info.eventStart) },
+            { label: startLabel, value: when(info.eventStart) },
             // a cancelled event has no deadline left to meet: it shows its cancellation instead
-            {
-              label: cancelled
-                ? now >= info.eventEnd
-                  ? "Ended"
-                  : "Ends"
-                : now >= info.eventEnd
-                  ? "Ended · deposits closed"
-                  : "Ends · deposits close",
-              value: when(info.eventEnd),
-            },
+            { label: endLabel, value: when(info.eventEnd) },
             cancelled
               ? {
                   label: "Cancelled",
@@ -526,6 +551,12 @@ export function OverviewScreen({ court }: { court: string }) {
                     value: (
                       <span data-testid="overview-pending-owner">
                         To <Addr address={info.pendingOwner} />, not accepted yet
+                        {offer && (
+                          <>
+                            {" "}
+                            · <TxLink tx={offer.tx} />
+                          </>
+                        )}
                       </span>
                     ),
                   },

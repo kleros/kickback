@@ -169,7 +169,12 @@ export const TicketCard = forwardRef<HTMLElement, TicketCardProps>(function Tick
       <div className="tk-label">
         <TextSwap>{view.label}</TextSwap>
       </div>
-      <div className="tk-hero">
+      <div
+        className="tk-hero"
+        // the amount is sized to the space left beside its unit (and the tick), so nothing leaves a narrow card
+        style={{ ["--n" as string]: [...shownAmount].length, ["--u" as string]: [...(view.unit ?? unit)].length }}
+        data-done={done ? "" : undefined}
+      >
         <NumberPop
           value={shownAmount}
           still={!entrance}
@@ -199,7 +204,12 @@ export const TicketCard = forwardRef<HTMLElement, TicketCardProps>(function Tick
               ) : (
                 <span className="v kb-mono" title={view.receipt.tx} data-testid="receipt-tx">
                   {short(view.receipt.tx)}
-                  {view.receipt.when ? ` · ${view.receipt.when}` : ""}
+                  {view.receipt.when && (
+                    <span className="tk-when">
+                      <span className="tk-sep"> · </span>
+                      {view.receipt.when}
+                    </span>
+                  )}
                 </span>
               )}
               <span className="acts">

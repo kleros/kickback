@@ -261,7 +261,7 @@ function SplitFigure({ example }: { example: ShareExample }) {
   // a case Kleros has ruled on is not "with Kleros" any more: it waits to be settled
   const waitLabel = heldLabel(example.pending, deciding, ruled);
   // the event is over once the list exists: what happened is told in the past tense
-  const past = example.basis === "paid" || example.basis === "list";
+  const past = example.basis === "paid" || example.basis === "list" || example.basis === "final";
   const paid = example.basis === "paid";
   const gap = 388 / shown;
   const xs = Array.from({ length: shown }, (_, i) => 10 + gap / 2 + i * gap);
@@ -292,7 +292,7 @@ function SplitFigure({ example }: { example: ShareExample }) {
   const noShowsPossessive = example.noShows === 1 ? "no-show's" : "no-shows'";
   const depositsText = `${example.deposits} ${example.deposits === 1 ? "deposit" : "deposits"}`;
   const note: ReactNode =
-    example.basis === "paid" ? (
+    example.basis === "paid" || example.basis === "final" ? (
       `This event's result: ${depositsText} and ${example.attend} ${example.attend === 1 ? "attendee" : "attendees"}.${heldNote}`
     ) : example.basis === "list" ? (
       counted.length ? (

@@ -8,6 +8,8 @@ export interface WalletDeposits {
   refundedBlock?: bigint;
   /** The latest payment out of the event to this wallet (Paid). */
   paid?: { amount: bigint; block: bigint; tx: Hash; eth: boolean };
+  /** The wallet's challenge of the list (Challenged): the transaction that paid the Kleros fee. */
+  challengeTx?: Hash;
 }
 
 type GuestLog = {
@@ -17,7 +19,7 @@ type GuestLog = {
   blockNumber: bigint | null;
 };
 
-/** Deposited, Rejected and Paid logs, in chain order, folded per lower-case wallet. */
+/** Deposited, Rejected, Paid and Challenged logs, in chain order, folded per lower-case wallet. */
 export function foldGuestLogs(logs: readonly GuestLog[]) {
   const byWallet = new Map<string, WalletDeposits>();
   for (const log of logs) {
@@ -31,6 +33,7 @@ export function foldGuestLogs(logs: readonly GuestLog[]) {
       seen.block = log.blockNumber;
       seen.refundedBlock = undefined;
     } else if (log.eventName === "Rejected") seen.refundedBlock = log.blockNumber;
+    else if (log.eventName === "Challenged") seen.challengeTx = log.transactionHash;
     else if (log.eventName === "Paid")
       seen.paid = {
         amount: log.args.amount ?? 0n,

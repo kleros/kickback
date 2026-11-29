@@ -42,15 +42,30 @@
   font-size: 14px;
   line-height: 20px;
 }
+/* The amount takes the width left beside its unit (and the tick): --n is the amount's characters, --u the unit's,
+   --side the room for the gap and the unit (plus a gap and the 26px tick when shown). About 0.6em per tabular digit;
+   "≈" and "." are narrower, which leaves headroom. Wide cards keep the full size. */
 .tk-hero {
+  --side: calc(var(--u, 3) * 12px + 24px);
   display: flex;
   align-items: center;
   gap: 10px;
   height: 56px;
+  min-width: 0;
   margin-top: 6px;
+  /* a last guard: nothing leaves the card (the margin leaves room for the tick's pop) */
+  overflow: clip;
+  overflow-clip-margin: 6px;
+  container-type: inline-size;
+}
+.tk-hero[data-done] {
+  --side: calc(var(--u, 3) * 12px + 60px);
 }
 .tk-amount {
+  min-width: 0;
+  white-space: nowrap;
   font-size: 46px;
+  font-size: clamp(18px, calc((100cqi - var(--side)) / (var(--n, 4) * 0.6)), 46px);
   line-height: 56px;
   font-weight: 500;
   letter-spacing: -0.03em;
@@ -58,8 +73,10 @@
 }
 .tk-amount.is-precise {
   font-size: clamp(18px, 4.8vw, 28px);
+  font-size: clamp(18px, calc((100cqi - var(--side)) / (var(--n, 11) * 0.6)), 28px);
 }
 .tk-unit {
+  flex-shrink: 0;
   align-self: flex-end;
   padding-bottom: 9px;
   color: var(--kb-text-2);
@@ -68,6 +85,7 @@
   letter-spacing: -0.01em;
 }
 .tk-done {
+  flex-shrink: 0;
   margin-left: auto;
   color: var(--kb-ok);
 }
@@ -150,6 +168,22 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 13.5px;
+}
+/* under 360px the transaction and its date take two short lines in the same row height: the date is never cut */
+@media (max-width: 359px) {
+  .tk-rcpt .v:has(.tk-when) {
+    white-space: normal;
+    text-overflow: clip;
+    font-size: 11.5px;
+    line-height: 11.5px;
+  }
+  .tk-rcpt .v .tk-when {
+    display: block;
+    white-space: nowrap;
+  }
+  .tk-rcpt .v .tk-sep {
+    display: none;
+  }
 }
 .tk-rcpt .v.tk-select {
   overflow-x: auto;
@@ -321,9 +355,14 @@
 }
 .how-grid {
   display: grid;
+  /* the panels never grow past the screen, whatever the amounts in them */
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   max-width: 440px;
   margin-inline: auto;
+}
+.how-grid > * {
+  min-width: 0;
 }
 @media (min-width: 960px) {
   .how-title,
@@ -331,7 +370,7 @@
     max-width: 920px;
   }
   .how-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 20px;
   }
 }
@@ -366,11 +405,16 @@
   text-wrap: balance;
 }
 .how-caps.three {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   text-align: center;
 }
 .how-caps.two {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.how-caps.three > *,
+.how-caps.two > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .how-caps.two > :last-child {
   text-align: right;
@@ -407,9 +451,17 @@
   font-size: 14px;
 }
 .how-sum b {
+  min-width: 0;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* on wider screens the sum stays on one line */
+@media (min-width: 481px) {
+  .how-sum b {
+    white-space: nowrap;
+  }
 }
 .how-sum-date {
   text-align: right;

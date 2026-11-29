@@ -216,6 +216,8 @@ export interface DepositInput {
     refundedAt?: number;
     /** The latest payment out of the event to this wallet. */
     paidTx?: Hash;
+    /** This wallet's challenge of the list: the transaction that paid the Kleros fee. */
+    challengeTx?: Hash;
   };
   /** The browser's record of the last deposit sent, as reconciled with the network. */
   sent?: { outcome: SentTxOutcome; hash: Hash; at: number; data?: string; value?: string } | null;
@@ -520,7 +522,7 @@ function depositViewInner(input: DepositInput): DepositView {
   const r = input.release;
   const waitingLine =
     r?.blocked && r.releasableAt
-      ? `Payouts can start by ${timeText(r.releasableAt)}.`
+      ? `Payouts can start after ${timeText(r.releasableAt)}.`
       : "Challenges have closed. Payouts come next.";
   const isDepositRecord = (r: DepositInput["sent"]) =>
     r?.data === DEPOSIT_DATA && r.value === (isToken ? "0" : amount.toString());
@@ -858,9 +860,15 @@ function depositViewInner(input: DepositInput): DepositView {
   const paidLine = (label: string): StatusLine[] => (paidLink ? [{ text: "", link: { label, href: paidLink } }] : []);
   // a closed-out guest keeps the proof of both money movements: the deposit, then the refund or payout
   const depositLink = history?.txHash ? txHref(explorer, history.txHash) : undefined;
-  const proofLine = (payLabel?: string): StatusLine | undefined => {
+  const challengeLink = history?.challengeTx ? txHref(explorer, history.challengeTx) : undefined;
+  const proofLine = (payLabel?: string, withChallenge = false): StatusLine | undefined => {
     const deposit = depositLink ? { label: "Deposit", href: depositLink } : undefined;
-    const pay = payLabel && paidLink ? { label: payLabel, href: paidLink } : undefined;
+    const pay =
+      payLabel && paidLink
+        ? { label: payLabel, href: paidLink }
+        : withChallenge && challengeLink
+          ? { label: "Challenge", href: challengeLink }
+          : undefined;
     const first = deposit ?? pay;
     if (!first) return undefined;
     return { text: "Transactions", link: first, link2: deposit && pay ? pay : undefined };
@@ -1068,7 +1076,7 @@ function depositViewInner(input: DepositInput): DepositView {
       "Not on the attendance list",
       [
         { text: ruled ? ruledText : "Your deposit went to the guests who came." },
-        ...[proofLine()].filter((l): l is StatusLine => !!l),
+        ...[proofLine(undefined, true)].filter((l): l is StatusLine => !!l),
       ],
       amount,
       undefined,
@@ -1091,12 +1099,13 @@ function depositViewInner(input: DepositInput): DepositView {
             ? [error]
             : [
                 { text: "Kleros has ruled on a case. Anyone can settle it.", tone: "pri" },
-                { text: "Then payouts can be released." },
+                { text: "Settle it first so it counts in the split." },
               ],
           action: "settle",
           button: "Settle the ruling",
           disabled: input.busy,
-          foot: null,
+          // settling is advice, not a rule: the release does not wait for it
+          foot: "Anyone can also release payouts now.",
           shake: error !== undefined,
         });
       }
@@ -1168,10 +1177,17 @@ function depositViewInner(input: DepositInput): DepositView {
         "challenged",
         "Challenge sent",
         [
-          {
-            text: paid ? `You paid the ${ethText(paid)} ETH Kleros fee.` : "Challenge sent.",
-            tone: "pri",
-          },
+          // the transaction that paid the fee, once the logs have it: the guest's proof of the challenge
+          challengeLink
+            ? {
+                text: paid ? "You paid the Kleros fee" : "Challenge sent",
+                tone: "pri",
+                link: { label: "Transaction", href: challengeLink },
+              }
+            : {
+                text: paid ? `You paid the ${ethText(paid)} ETH Kleros fee.` : "Challenge sent.",
+                tone: "pri",
+              },
           // the full time, so the guest can tell on the day itself; the card offers "Join the list" once it passes
           { text: `Answer expected by ${timeText(challenge.matchEndsAt)}.` },
         ],
@@ -1185,7 +1201,7 @@ function depositViewInner(input: DepositInput): DepositView {
       return readOnly(
         "not-attended",
         "Not on the attendance list",
-        [{ text: ruledText }, ...[proofLine()].filter((l): l is StatusLine => !!l)],
+        [{ text: ruledText }, ...[proofLine(undefined, true)].filter((l): l is StatusLine => !!l)],
         amount,
         undefined,
         "Nothing left to do",
@@ -1278,6 +1294,14 @@ function depositViewInner(input: DepositInput): DepositView {
     );
   }
 
+  // a turned-away wallet cannot deposit again: worth saying only while deposits are open (or the time is unknown);
+  // on a cancelled event the card says that instead
+  const turnedAwayRule =
+    depositsOpen(input.phase, input.eventEnd, input.chainNow) || input.chainNow === undefined
+      ? "This wallet cannot deposit again."
+      : input.phase === 3
+        ? "The organiser cancelled the event."
+        : null;
   if (guest?.status === 2)
     return {
       key: "refunded",
@@ -1294,13 +1318,15 @@ function depositViewInner(input: DepositInput): DepositView {
           ? [proofLine("Refund")!]
           : paidLink
             ? paidLine("Refund transaction")
-            : [{ text: "This wallet cannot deposit again." }]),
+            : turnedAwayRule
+              ? [{ text: turnedAwayRule }]
+              : []),
       ],
       action: "none",
       button: "Deposit returned",
       disabled: true,
       status: true,
-      foot: paidLink ? "This wallet cannot deposit again." : null,
+      foot: paidLink ? turnedAwayRule : null,
     };
   if (guest?.status === 3)
     return readOnly(
@@ -1494,6 +1520,29 @@ function depositViewInner(input: DepositInput): DepositView {
               foot: null,
             };
 
+  // this wallet's own deposit that failed on chain (reverted: only the fee was spent) or was refused before it was
+  // sent, once deposits have closed or the event has filled: the card still says so, with the transaction
+  const lostSend = send.status === "error" && send.errorKind === "reverted";
+  const refusedSend = send.status === "error" && send.errorKind === "refused";
+  const sendFail = (
+    base: Omit<DepositView, "label" | "lines" | "foot" | "shake">,
+    lost: string,
+    refusedWhy: string,
+  ): DepositView | undefined => {
+    if ((!lostSend && !refusedSend) || guest?.status) return undefined;
+    const link = lostSend && "hash" in send && send.hash ? etherscan(send.hash) : undefined;
+    return {
+      ...base,
+      label: lostSend ? "Deposit failed" : "Not sent",
+      lines: [
+        { text: lostSend ? lost : refusedWhy, tone: "err", link },
+        { text: `Your ${amt} ${sym} stayed in your wallet.` },
+      ],
+      shake: true,
+      foot: lostSend ? "Only the network fee was spent." : null,
+    };
+  };
+
   const ended = input.chainNow >= input.eventEnd;
   if (ended || input.phase !== 0) {
     const reason =
@@ -1507,6 +1556,20 @@ function depositViewInner(input: DepositInput): DepositView {
             ? "Payouts have been released."
             : "The event has ended.";
     if (!connected) return connectFor("closed", reason);
+    const closedBase = {
+      key: "closed",
+      action: "none",
+      button: "Deposits closed",
+      disabled: true,
+      status: true,
+    } as const;
+    const failedNow =
+      input.phase === 3
+        ? sendFail(closedBase, "The event was cancelled.", "The event was cancelled.")
+        : input.phase === 0
+          ? sendFail(closedBase, "Too late: deposits closed.", "Deposits are closed.")
+          : sendFail(closedBase, "Too late: deposits had closed.", "Deposits are closed.");
+    if (failedNow) return failedNow;
     return {
       key: "closed",
       label: "Refundable deposit",
@@ -1530,6 +1593,12 @@ function depositViewInner(input: DepositInput): DepositView {
           : `All ${input.capacity} spots are taken.`;
     if (!connected) return connectFor("full", taken);
     const canReject = input.eventStart === undefined || input.chainNow < input.eventStart;
+    const failedFull = sendFail(
+      { key: "full", action: "none", button: "Event full", disabled: true },
+      "Too late: the event filled up.",
+      "The event is full.",
+    );
+    if (failedFull) return failedFull;
     return {
       key: "full",
       label: "Refundable deposit",
@@ -1619,12 +1688,15 @@ function depositViewInner(input: DepositInput): DepositView {
     };
   }
 
-  const failed = (spentFee: boolean): DepositView => ({
+  const failed = (spentFee: boolean, hash?: Hash): DepositView => ({
     key: "failed",
     label: "Not sent",
     lines: [
       { text: `Your ${amt} ${sym} stayed in your wallet.`, tone: "err" },
-      { text: spentFee ? "Only the network fee was spent." : "Nothing was sent." },
+      {
+        text: spentFee ? "Only the network fee was spent." : "Nothing was sent.",
+        link: hash ? etherscan(hash) : undefined,
+      },
     ],
     button: "Try again",
     shake: true,
@@ -1704,7 +1776,7 @@ function depositViewInner(input: DepositInput): DepositView {
       case "replaced":
         return replaced(send.hash);
       case "reverted":
-        return failed(true);
+        return failed(true, "hash" in send ? send.hash : undefined);
       case "refused": {
         const name = "errorName" in send ? send.errorName : undefined;
         // a token transfer refused for this wallet's own balance or allowance: those views below say what to do
@@ -1747,7 +1819,8 @@ function depositViewInner(input: DepositInput): DepositView {
 
   if (sent?.outcome === "dropped") return dropped;
   if (sent?.outcome === "replaced") return replaced(sent.hash);
-  if (sent?.outcome === "failed" && (send.status === "idle" || send.errorKind === "unconfirmed")) return failed(true);
+  if (sent?.outcome === "failed" && (send.status === "idle" || send.errorKind === "unconfirmed"))
+    return failed(true, sent.hash);
 
   if (isToken) {
     if (input.tokenBalance !== undefined && input.tokenBalance < amount)
