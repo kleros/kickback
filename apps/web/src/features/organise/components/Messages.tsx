@@ -1,6 +1,6 @@
 "use client";
 
-import { ErrorLine, TxLink } from "./parts";
+import { ErrorLine, PendingLine, TxLink } from "./parts";
 import type { OrganiserEvent } from "../hooks/useOrganiserEvent";
 
 /** The tab's last send: what went wrong, what is still confirming, or what was confirmed (with its transaction). */
@@ -12,11 +12,7 @@ export function Messages({
   return (
     <>
       <ErrorLine error={event.error} />
-      {event.pending && (
-        <p className="og-note" role="status" data-testid="pending">
-          {event.pending.text}
-        </p>
-      )}
+      {event.pending && <PendingLine pending={event.pending} />}
       {event.done && (
         <p className="og-success" role="status" data-testid="done">
           {event.done}

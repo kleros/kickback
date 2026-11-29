@@ -7,6 +7,12 @@ export interface ChainTime {
   now: number;
 }
 
+/**
+ * About one block (12 s on Ethereum), with a margin: a transaction sent in the last block before a deadline lands
+ * after it and fails, so the pages stop offering it this long before (deposits, challenges, closing the list).
+ */
+export const CLOSE_SLACK = 15;
+
 export const chainTimeKey = (chainId: number) => ["chain-time", chainId] as const;
 
 export const chainTimeOf = (block: { number: bigint | null; timestamp: bigint }): ChainTime => {

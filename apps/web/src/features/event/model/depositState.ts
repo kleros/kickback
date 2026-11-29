@@ -1,6 +1,7 @@
 import { readableUnits } from "@kickback/core";
-import type { Address, Hash } from "viem";
+import { formatUnits, type Address, type Hash } from "viem";
 
+import { CLOSE_SLACK } from "@/lib/web3/chain-time/chainTime";
 import type { SendErrorKind, SentTxOutcome } from "@/lib/web3/send";
 
 export const DEPOSIT_STATES = [
@@ -39,6 +40,7 @@ export const DEPOSIT_STATES = [
   "release",
   "organiser",
   "execute",
+  "closing",
 ] as const;
 
 export type DepositStateKey = (typeof DEPOSIT_STATES)[number];
@@ -138,6 +140,8 @@ export interface DepositInput {
   stakerCount?: number;
   /** Kleros cases not settled yet: after the release, a lost case's held share raises every attendee's share. */
   openCases?: number;
+  /** Phase 2: the contract's payoutShare, each attendee's share at the release (a settled case adds to it). */
+  payoutShare?: bigint;
   /** Phase 2: nothing of the pool is still owed (`reservedPool` is 0): every attendee has been paid. */
   allPaid?: boolean;
   guest?: GuestState;
@@ -155,6 +159,8 @@ export interface DepositInput {
     error?: string;
     /** "refused" when the dry run said the call would fail. */
     errorKind?: SendErrorKind;
+    /** The contract's custom error behind a refusal ("TooLate"). */
+    errorName?: string;
     /** Set once the wallet has signed: the transaction is confirming. */
     hash?: Hash;
     /** Date.now() when the send confirmed: its success line shows for a few minutes after. */
@@ -407,11 +413,18 @@ function organiserLine(input: DepositInput): string {
 }
 
 export const DEFAULT_FOOT = "Then give Luma your deposit link.";
+/** After the start the organiser can no longer turn a guest away with a refund: the card says so before a deposit. */
+export const LIVE_FOOT = "Turned away after the start? No refund.";
+/** The line a live event's deposit card leads with, where it has room. */
+export const LIVE_LINE = "Started: deposit once you are let in.";
+export { CLOSE_SLACK };
 const PENDING_STAGE_2_MS = 60_000;
 const PENDING_STAGE_3_MS = 5 * 60_000;
 
 /** "0.01" from 10^16 wei: an amount as the card prints it, without the unit. */
 export const unitsText = (units: bigint, decimals = 18) => readableUnits(units, decimals);
+/** The configured deposit, exactly as the organiser set it ("0.0123456789"): it is never rounded or marked "≈". */
+export const exactUnitsText = (units: bigint, decimals = 18) => formatUnits(units, decimals);
 /** "0.01" from 10^16 wei. */
 export const ethText = (wei: bigint) => unitsText(wei, 18);
 
@@ -474,6 +487,14 @@ function walletText(message: string | undefined): string {
 export const depositsOpen = (phase: number, eventEnd: number, chainNow: number | undefined) =>
   phase === 0 && chainNow !== undefined && chainNow < eventEnd;
 
+/** The event has started and deposits are still open: the organiser can no longer turn anyone away with a refund. */
+export const isLive = (input: Pick<DepositInput, "phase" | "eventStart" | "eventEnd" | "chainNow">) =>
+  input.phase === 0 &&
+  input.eventStart !== undefined &&
+  input.chainNow !== undefined &&
+  input.chainNow >= input.eventStart &&
+  input.chainNow < input.eventEnd;
+
 /** The deposit card's state, from everything the page knows. Earlier rules win. */
 /** How long a finished release, settle or ruling stays noted on the card. */
 const SUCCESS_LINE_MS = 5 * 60_000;
@@ -532,10 +553,14 @@ function depositViewInner(input: DepositInput): DepositView {
       : null;
   const send =
     input.send.account?.toLowerCase() === wallet.address?.toLowerCase() ? input.send : { status: "idle" as const };
-  const amt = fmt(amount);
+  // the deposit is a fixed amount the organiser typed: shown exactly, never rounded
+  const amt = exactUnitsText(amount, asset.decimals);
   const connected = wallet.status === "connected" && wallet.address !== undefined;
   const onChain = connected && wallet.chainId === chain.id;
-  const deposit = { action: "deposit" as const, foot: DEFAULT_FOOT, disabled: input.busy };
+  // the event has started and deposits are still open: a guest turned away now cannot get a refund
+  const live = isLive(input);
+  const depositFoot = live ? LIVE_FOOT : DEFAULT_FOOT;
+  const deposit = { action: "deposit" as const, foot: depositFoot, disabled: input.busy };
   const receipt = (tx: Hash, when?: number) => ({
     tx,
     txUrl: txHref(explorer, tx),
@@ -574,7 +599,12 @@ function depositViewInner(input: DepositInput): DepositView {
     receipt: receipt(tx, when),
     ...(awaitingList
       ? { action: "none" as const, button: "Waiting for the list", status: true, disabled: true, foot: null }
-      : { action: "copy" as const, button: "Copy deposit link", foot: "Paste it in Luma for approval." }),
+      : {
+          action: "copy" as const,
+          button: "Copy deposit link",
+          // after the start, Luma is where the guest is checked in, not approved
+          foot: live ? "Paste it in Luma at check-in." : "Paste it in Luma for approval.",
+        }),
     ended: awaitingList || undefined,
     full: (!!input.capacity && input.stakerCount !== undefined && input.stakerCount >= input.capacity) || undefined,
   });
@@ -613,12 +643,42 @@ function depositViewInner(input: DepositInput): DepositView {
   const moneySend =
     input.moneySend?.account?.toLowerCase() === wallet.address?.toLowerCase() ? input.moneySend : undefined;
   // the card's lines are short: a refusal gets one plain line, the full reason stays for the organiser pages
+  const refusedWhy = (action: MoneyAction, name: string | undefined): string | undefined => {
+    if (!name) return undefined;
+    if (action === "challenge")
+      return (
+        {
+          TooLate: "Challenges have just closed. Nothing was sent.",
+          AlreadyChallenged: "You have already challenged. Nothing was sent.",
+          AlreadyAttending: "You are on the list now. Nothing was sent.",
+          NotAStaker: "This wallet has no deposit here. Nothing was sent.",
+          NotListed: "The list is not open to challenges. Nothing was sent.",
+        } as Record<string, string>
+      )[name];
+    if (action === "claim" || action === "withdraw")
+      return (
+        {
+          TooLate: "The claim deadline has passed. Nothing was sent.",
+          NothingToWithdraw: "Nothing is left to claim. Nothing was sent.",
+        } as Record<string, string>
+      )[name];
+    if (action === "release")
+      return (
+        {
+          TooEarly: "Challenges are still open. Nothing was sent.",
+          ChallengesPending: "A challenge is still waiting. Nothing was sent.",
+          NotListed: "Payouts have already been released. Nothing was sent.",
+        } as Record<string, string>
+      )[name];
+    if (action === "resolve" && name === "TooLate") return "The answer time has passed. Nothing was sent.";
+    return undefined;
+  };
   const errorFor = (action: MoneyAction): StatusLine | undefined =>
     moneySend?.status === "error" && moneySend.action === action
       ? {
           text:
             moneySend.errorKind === "refused"
-              ? "This would fail now. Nothing was sent."
+              ? (refusedWhy(action, moneySend.errorName) ?? "This would fail now. Nothing was sent.")
               : moneySend.errorKind === "unconfirmed"
                 ? "Sent, not confirmed yet. Check before retrying."
                 : moneySend.errorKind === "reverted"
@@ -643,7 +703,8 @@ function depositViewInner(input: DepositInput): DepositView {
     key,
     label,
     lines,
-    amount: owed(value, unit),
+    // the deposit itself is exact; any other amount is a computed one
+    amount: value === amount && unit === undefined ? amt : owed(value, unit),
     unit,
     action: "none",
     button,
@@ -762,10 +823,10 @@ function depositViewInner(input: DepositInput): DepositView {
       const ways = (input.attendeeCount ?? 0) + open - 1;
       const settleError = errorFor("settle");
       if (lost && open > 0 && ways > 0 && guest.claimable > 0n && !settleError && !errorFor("claim")) {
-        // the contract's split after the release: the share grows by share / (attendees + cases still open)
-        const share = guest.sharePaid + guest.claimable;
-        const rise = share / BigInt(ways);
-        const riseText = `${owed(value + rise, unit)} ${unit ?? sym}`;
+        // the contract's split after the release: settling adds payoutShare / (attendees + cases still open after
+        // it); sharePaid + claimable would count a refused (owed) payment twice. Unknown share: no figure.
+        const rise = input.payoutShare !== undefined ? input.payoutShare / BigInt(ways) : undefined;
+        const riseText = rise !== undefined ? `${owed(value + rise, unit)} ${unit ?? sym}` : undefined;
         // just after a settle, this is a second case: say so, with what settling it brings
         const another = input.moneySend?.status === "success" && input.moneySend.action === "settle";
         return switchOr({
@@ -775,10 +836,12 @@ function depositViewInner(input: DepositInput): DepositView {
           unit,
           lines: [
             { text: "Kleros has ruled on a case. Settle it first.", tone: "pri" },
-            { text: `Your payout then rises to ${riseText}.` },
+            { text: riseText ? `Your payout then rises to ${riseText}.` : "Your payout then rises." },
           ],
           afterSuccess: {
-            text: `Settle ${another ? "another" : "a ruled"} case to get ${riseText}.`,
+            text: riseText
+              ? `Settle ${another ? "another" : "a ruled"} case to get ${riseText}.`
+              : `Settle ${another ? "another" : "a ruled"} case to raise your payout.`,
             tone: "pri",
           },
           action: "settle",
@@ -1094,7 +1157,7 @@ function depositViewInner(input: DepositInput): DepositView {
         return switchOr({
           key: "resolve",
           label: "On the attendance list",
-          amount: owed(amount),
+          amount: amt,
           lines: error
             ? [error]
             : [
@@ -1114,7 +1177,7 @@ function depositViewInner(input: DepositInput): DepositView {
         return switchOr({
           key: "release",
           label: "On the attendance list",
-          amount: owed(amount),
+          amount: amt,
           lines: error
             ? [error]
             : [{ text: "Challenges have closed.", tone: "pri" }, { text: "Anyone can release payouts now." }],
@@ -1250,6 +1313,34 @@ function depositViewInner(input: DepositInput): DepositView {
           "Organiser's wallet",
         ),
       };
+    // the contract refused the challenge as too late: the window has closed, whatever the last read said
+    const challengeTooLate =
+      moneySend?.status === "error" &&
+      moneySend.action === "challenge" &&
+      moneySend.errorKind === "refused" &&
+      moneySend.errorName === "TooLate";
+    if (challengeTooLate)
+      return readOnly(
+        "not-attended",
+        "Not on the attendance list",
+        [{ text: "Challenges have just closed.", tone: "err" }, { text: "Nothing was sent." }],
+        amount,
+        undefined,
+        "Challenges closed",
+      );
+    // the last block before the close: a challenge sent now would land after it and fail
+    if (!windowOver && input.chainNow + CLOSE_SLACK > input.challengeEndsAt)
+      return readOnly(
+        "challenge",
+        "Kleros fee to challenge",
+        [
+          { text: "Challenges close in a few seconds.", tone: "warn" },
+          { text: "A challenge sent now would arrive too late." },
+        ],
+        input.challengeDeposit ?? 0n,
+        "ETH",
+        "Challenges closing",
+      );
     if (!windowOver) {
       const cost = input.challengeDeposit ?? 0n;
       const error = errorFor("challenge");
@@ -1403,7 +1494,7 @@ function depositViewInner(input: DepositInput): DepositView {
       button: "Checking",
       disabled: true,
       glyph: "arc",
-      foot: DEFAULT_FOOT,
+      foot: depositFoot,
     };
 
   if (connected && send.status === "pending") {
@@ -1416,7 +1507,7 @@ function depositViewInner(input: DepositInput): DepositView {
         action: "none",
         button: "Confirm in your wallet",
         glyph: "ring",
-        foot: DEFAULT_FOOT,
+        foot: depositFoot,
       };
     return pendingView(input, record.hash, input.wallNow - record.at);
   }
@@ -1438,7 +1529,7 @@ function depositViewInner(input: DepositInput): DepositView {
       action: "none",
       button: "Confirming",
       glyph: "arc",
-      foot: DEFAULT_FOOT,
+      foot: depositFoot,
     };
   }
 
@@ -1477,7 +1568,7 @@ function depositViewInner(input: DepositInput): DepositView {
     };
 
   // a visitor without a wallet may have deposited before: the card is the page's only way to connect
-  const connectFor = (key: "closed" | "full", first: string): DepositView =>
+  const connectFor = (key: "closed" | "full" | "closing", first: string): DepositView =>
     wallet.restoring
       ? {
           key,
@@ -1584,6 +1675,21 @@ function depositViewInner(input: DepositInput): DepositView {
       foot: null,
     };
   }
+  // the event's last block: a deposit sent now would land at or after the end and fail (the contract still takes
+  // one until eventEnd; this only stops offering it when it cannot arrive in time)
+  if (input.chainNow + CLOSE_SLACK >= input.eventEnd) {
+    const first = "Deposits close in a few seconds.";
+    if (!connected) return connectFor("closing", first);
+    const closingBase = { key: "closing", action: "none", button: "Deposits closing", disabled: true } as const;
+    const failedClosing = sendFail(closingBase, "Too late: deposits closed.", "Deposits have just closed.");
+    if (failedClosing) return failedClosing;
+    return {
+      ...closingBase,
+      label: "Refundable deposit",
+      lines: [{ text: first, tone: "warn" }, { text: "A deposit sent now would arrive too late." }],
+      foot: null,
+    };
+  }
   if (input.capacity && input.stakerCount !== undefined && input.stakerCount >= input.capacity) {
     const taken =
       input.capacity === 1
@@ -1620,7 +1726,7 @@ function depositViewInner(input: DepositInput): DepositView {
         button: "Checking your wallet",
         disabled: true,
         glyph: "arc",
-        foot: DEFAULT_FOOT,
+        foot: depositFoot,
       };
     if (wallet.status === "connecting")
       return {
@@ -1630,7 +1736,7 @@ function depositViewInner(input: DepositInput): DepositView {
         action: "none",
         button: "Approve in your wallet",
         glyph: "ring",
-        foot: DEFAULT_FOOT,
+        foot: depositFoot,
       };
     // the picker closed without a wallet in this browser: point to WalletConnect or the wallet app's browser
     if (wallet.asked && !wallet.hasProvider)
@@ -1640,7 +1746,7 @@ function depositViewInner(input: DepositInput): DepositView {
         lines: [{ text: "No wallet found in this browser." }, { text: "Choose a wallet app, or use its browser." }],
         action: "connect",
         button: "Connect wallet",
-        foot: DEFAULT_FOOT,
+        foot: depositFoot,
       };
     return {
       key: "rest",
@@ -1648,7 +1754,7 @@ function depositViewInner(input: DepositInput): DepositView {
       lines: [guestsLine(input.guests, input.capacity)],
       action: "connect",
       button: "Connect wallet",
-      foot: DEFAULT_FOOT,
+      foot: depositFoot,
     };
   }
 
@@ -1666,7 +1772,7 @@ function depositViewInner(input: DepositInput): DepositView {
         button: wallet.addingChain ? "Confirm in your wallet" : `Add ${chain.name} to your wallet`,
         glyph: wallet.addingChain ? "ring" : undefined,
         disabled: wallet.addingChain || undefined,
-        foot: DEFAULT_FOOT,
+        foot: depositFoot,
       };
     const theirs = wallet.chainId === undefined ? undefined : input.chainName?.(wallet.chainId);
     return {
@@ -1684,7 +1790,7 @@ function depositViewInner(input: DepositInput): DepositView {
       glyph: wallet.switching ? "ring" : undefined,
       disabled: wallet.switching || undefined,
       shake: switchLine !== undefined || undefined,
-      foot: DEFAULT_FOOT,
+      foot: depositFoot,
     };
   }
 
@@ -1744,7 +1850,7 @@ function depositViewInner(input: DepositInput): DepositView {
       shake: true,
       ...deposit,
       // a final refusal leaves nothing to give Luma
-      foot: hit ? null : DEFAULT_FOOT,
+      foot: hit ? null : depositFoot,
       button: hit ? hit[1] : "Try again",
       disabled: hit ? true : input.busy,
     };
@@ -1834,7 +1940,7 @@ function depositViewInner(input: DepositInput): DepositView {
         action: "none",
         button: `Not enough ${sym}`,
         disabled: true,
-        foot: DEFAULT_FOOT,
+        foot: depositFoot,
       };
     if (input.balance !== undefined && input.fee !== undefined && input.balance < input.fee)
       return {
@@ -1847,7 +1953,7 @@ function depositViewInner(input: DepositInput): DepositView {
         action: "none",
         button: "Not enough ETH for the fee",
         disabled: true,
-        foot: DEFAULT_FOOT,
+        foot: depositFoot,
       };
   } else {
     const needed = amount + (input.fee ?? 0n);
@@ -1865,7 +1971,7 @@ function depositViewInner(input: DepositInput): DepositView {
         action: "none",
         button: "Not enough ETH",
         disabled: true,
-        foot: DEFAULT_FOOT,
+        foot: depositFoot,
       };
   }
 
@@ -1888,7 +1994,7 @@ function depositViewInner(input: DepositInput): DepositView {
       button: `Allow ${amt} ${sym}`,
       disabled: input.busy || input.allowance === undefined,
       shake: notice !== undefined,
-      foot: DEFAULT_FOOT,
+      foot: depositFoot,
     };
 
   return {
@@ -1900,7 +2006,9 @@ function depositViewInner(input: DepositInput): DepositView {
         ? [lastSpot ?? { text: `Step 2 of 2: send your ${amt} ${sym} deposit.`, tone: "pri" }, { text: where }]
         : spotsLine
           ? [spotsLine, { text: where }]
-          : [{ text: where }],
+          : live
+            ? [{ text: LIVE_LINE, tone: "warn" }, { text: where }]
+            : [{ text: where }],
     button: "Deposit",
     shake: notice !== undefined,
     ...deposit,
@@ -1934,6 +2042,6 @@ function pendingView(input: DepositInput, hash: Hash, waited: number): DepositVi
     action: "none",
     button: "Confirming",
     glyph: "arc",
-    foot: DEFAULT_FOOT,
+    foot: isLive(input) ? LIVE_FOOT : DEFAULT_FOOT,
   };
 }

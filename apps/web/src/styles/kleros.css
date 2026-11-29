@@ -295,7 +295,9 @@ button.kb-wallet-chip {
   padding: 4px 6px 8px;
   color: var(--kb-text-2);
   font-size: 12px;
-  overflow-wrap: anywhere;
+}
+.kb-wallet-full span {
+  display: inline-block;
 }
 .kb-wallet-menu {
   outline: none;
@@ -316,4 +318,10 @@ button.kb-wallet-chip {
 .kb-wallet-item[data-focused],
 .kb-wallet-item[data-hovered] {
   background: var(--kb-chip);
+}
+
+/* the page takes focus after a wallet disconnect; no ring around the whole page */
+#main:focus,
+#main h1:focus {
+  outline: none;
 }

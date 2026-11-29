@@ -12,6 +12,8 @@ import { GradientButton } from "@/components/ui/GradientButton";
 
 import { spanText } from "@/utils/time";
 
+import { CLOSE_SLACK } from "@/lib/web3/chain-time";
+
 import { paths } from "@/config/paths";
 
 import { Messages } from "./Messages";
@@ -98,7 +100,16 @@ export function AttendanceScreen() {
   const listed = info.phase === 1;
   const fallback = new Set((plan?.attending ?? []).map((a) => a.toLowerCase()));
   const inWindow = info.phase === 0 && now >= info.eventEnd && now <= info.claimDeadline;
-  const canAdd = event.isOwner && event.onChain && !event.busy && (inWindow || (listed && now <= info.challengeEndsAt));
+  // a send in the window's last block lands after its deadline and is refused: the buttons stop a block early
+  // (the deadline text stays the contract's own)
+  const deadline = listed ? info.challengeEndsAt : info.claimDeadline;
+  const closingSoon = (inWindow || (listed && now <= info.challengeEndsAt)) && now + CLOSE_SLACK > deadline;
+  const canAdd =
+    event.isOwner &&
+    event.onChain &&
+    !event.busy &&
+    !closingSoon &&
+    (inWindow || (listed && now <= info.challengeEndsAt));
   // "Reset ticks" only when it would change a box the organiser can still edit
   const canReset =
     !!picked &&
@@ -619,7 +630,11 @@ export function AttendanceScreen() {
             <div key={w} className="og-row" data-testid="attendance-row">
               <div className="og-row-main">
                 <span className="og-cell-wallet" title={w}>
-                  {luma.nameOf(w) && <bdi className="og-cell-name">{luma.nameOf(w)}</bdi>}
+                  {luma.nameOf(w) && (
+                    <bdi className="og-cell-name" title={luma.nameOf(w) ?? undefined}>
+                      {luma.nameOf(w)}
+                    </bdi>
+                  )}
                   <span className="og-mono">{shortHex(w)}</span>
                 </span>
                 <span className="og-cell-hide" />
@@ -675,6 +690,11 @@ export function AttendanceScreen() {
         </Button>
       )}
       <Messages event={event} />
+      {closingSoon && event.isOwner && (
+        <p className="og-note" role="status" data-testid="closing-soon">
+          The window closes in a few seconds: a transaction sent now would arrive too late.
+        </p>
+      )}
       {!listed && (
         <p className="og-note">
           {batched

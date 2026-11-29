@@ -100,6 +100,8 @@ export function useOrganiserEventSource(address: Address) {
     wallets: readonly string[];
     origin: string;
     account?: Address;
+    /** Known once the wallet has broadcast it: shown as a link while it confirms. */
+    hash?: Hash;
   } | null>(null);
   // set synchronously on the first press: a second press in the same tick never starts a second send
   const runningRef = useRef(false);
@@ -199,7 +201,14 @@ export function useOrganiserEventSource(address: Address) {
     setError(null);
     setDone(null);
     send.mutate(
-      { expectedAccount: sender, prepare: async () => await request() },
+      {
+        expectedAccount: sender,
+        prepare: async () => await request(),
+        // kept under the event even when sent elsewhere (a ruling recorded on the arbitrator): a reload sees it
+        recordKey: address,
+        // the wallet broadcast it: the tab links the transaction while it confirms, as the create page does
+        onSent: (hash) => setRunning((r) => (r && r.origin === origin && r.account === sender ? { ...r, hash } : r)),
+      },
       {
         onSuccess: (receipt) => {
           setDone({
@@ -244,7 +253,7 @@ export function useOrganiserEventSource(address: Address) {
     /** This wallet's send still confirming, on the tab that sent it: what it says, and the wallets it touches. */
     pending:
       running && running.origin === pathname && mine(running.account)
-        ? { text: running.text, wallets: running.wallets }
+        ? { text: running.text, wallets: running.wallets, hash: running.hash ?? null }
         : null,
     /** A send from this wallet, from before a reload or another tab (or one whose wait ran out), still confirming. */
     earlier: earlierPending && sent.data ? { hash: sent.data.record.hash, at: sent.data.record.at } : null,

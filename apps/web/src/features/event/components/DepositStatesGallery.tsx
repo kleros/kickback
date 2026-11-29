@@ -3,7 +3,7 @@
 import { EventHead } from "./EventHead";
 import { ReceiptExtras } from "./ReceiptExtras";
 import { TicketCard, type TicketActions } from "./TicketCard";
-import { depositState, unitsText } from "../model/depositState";
+import { depositState, exactUnitsText } from "../model/depositState";
 import { GALLERY_STATES, galleryInput, type GalleryState } from "../model/fixtures";
 
 const noop = () => {};
@@ -40,7 +40,7 @@ function Card({ state }: { state: GalleryState }) {
     <>
       <TicketCard
         view={view}
-        amount={unitsText(input.amount, input.asset.decimals)}
+        amount={exactUnitsText(input.amount, input.asset.decimals)}
         unit={input.asset.symbol}
         actions={ACTIONS}
         verified={VERIFIED}

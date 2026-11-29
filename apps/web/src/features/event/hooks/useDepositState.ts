@@ -257,6 +257,7 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
     capacity: event.capacity,
     stakerCount: event.stakerCount,
     openCases: event.openCases,
+    payoutShare: event.phase === 2 ? event.payoutShare : undefined,
     ruledCases: event.ruledCases,
     heldAtEnd: event.heldAtEnd,
     // nothing of the pool is owed any more (reservedPool also counts open Kleros cases)

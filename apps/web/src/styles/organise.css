@@ -477,9 +477,13 @@
 }
 .og-file-name {
   font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  /* the label and a long file name wrap rather than being cut, so the end (.csv) stays visible */
+  overflow-wrap: anywhere;
+}
+.og-file > .kb-link,
+.og-file > button {
+  flex: none;
 }
 
 /* ---------- table: rows on a desktop, stacked with expand on a phone ---------- */
@@ -835,6 +839,25 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* on a phone the wallet Luma has for a request gets its own line under the name, as the deposits list has it */
+@media (max-width: 767px) {
+  .og-table.is-luma .og-cell-lwallet {
+    display: block;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .og-table.is-luma .og-cell-lwallet[data-empty] {
+    display: none;
+  }
+  .og-table.is-luma .og-cell-status {
+    grid-row: 3;
+  }
+  .og-table.is-luma .og-row-main:has(.og-cell-lwallet[data-empty]) .og-cell-status {
+    grid-row: 2;
+  }
+}
 @media (min-width: 768px) {
   .og-table.is-luma .og-thead,
   .og-table.is-luma .og-row-main {
@@ -931,10 +954,10 @@
   display: block;
   font-family: var(--kb-font-sans, inherit);
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   max-width: 100%;
+  min-width: 0;
+  /* a long Luma name wraps (even one long word), so the whole name is readable on a phone */
+  overflow-wrap: anywhere;
 }
 /* a Luma name in the match table wraps, even one long word, so the Luma and deposit cells stay inside the card */
 .og-cell-lname {

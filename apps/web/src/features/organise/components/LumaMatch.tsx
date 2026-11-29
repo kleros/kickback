@@ -267,7 +267,11 @@ export function LumaMatch({
                   <span className="og-cell-lname" title={r.email}>
                     {r.name}
                   </span>
-                  <span className="og-mono og-cell-hide" title={r.wallet ?? undefined}>
+                  <span
+                    className="og-mono og-cell-hide og-cell-lwallet"
+                    title={r.wallet ?? undefined}
+                    data-empty={r.wallet ? undefined : ""}
+                  >
                     {r.wallet ? shortHex(r.wallet) : "—"}
                   </span>
                   <span className="og-cell-luma" data-luma={lumaNow(r)}>

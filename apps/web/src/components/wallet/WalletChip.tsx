@@ -40,7 +40,11 @@ export function WalletChip() {
         </span>
       </Button>
       <Popover placement="bottom end" className="kb-wallet-pop">
-        <p className="kb-wallet-full kb-mono">{address}</p>
+        {/* two halves, so a narrow phone breaks the address in the middle, never leaving a few characters alone */}
+        <p className="kb-wallet-full kb-mono" aria-label={address}>
+          <span>{address.slice(0, 22)}</span>
+          <span>{address.slice(22)}</span>
+        </p>
         {wrongNet && (
           <p className={error ? "og-err" : "og-note"}>
             {error ? switchErrorText(error, DEFAULT_CHAIN.name) : "Your wallet is on another network."}
@@ -59,7 +63,21 @@ export function WalletChip() {
               {`Switch to ${DEFAULT_CHAIN.name}`}
             </MenuItem>
           )}
-          <MenuItem className="kb-wallet-item is-danger" data-testid="disconnect" onAction={() => disconnect()}>
+          <MenuItem
+            className="kb-wallet-item is-danger"
+            data-testid="disconnect"
+            onAction={() => {
+              disconnect();
+              // the chip unmounts with the connection: send focus into the page, not to <body>
+              setTimeout(() => {
+                const main = document.getElementById("main");
+                const target = main?.querySelector<HTMLElement>("h1") ?? main;
+                if (!target) return;
+                if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+                target.focus();
+              }, 0);
+            }}
+          >
             Disconnect
           </MenuItem>
         </Menu>

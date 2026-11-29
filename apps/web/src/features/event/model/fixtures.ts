@@ -53,6 +53,11 @@ export const GALLERY_STATES = [
   "token-unsure",
   "closed-failed",
   "full-failed",
+  "closing",
+  "live-ready",
+  "live-done",
+  "challenge-closing",
+  "challenge-late",
 ] as const;
 
 export type GalleryState = (typeof GALLERY_STATES)[number];
@@ -157,6 +162,7 @@ export function galleryInput(state: GalleryState): DepositInput {
         phase: 2,
         openCases: 2,
         attendeeCount: 2,
+        payoutShare: 12500000000000000n,
         guest: guest({
           attended: true,
           claimable: 12500000000000000n,
@@ -333,6 +339,31 @@ export function galleryInput(state: GalleryState): DepositInput {
         moneySend: { account: WALLET, action: "settle", status: "success", hash: TX, finishedAt: NOW_MS },
       };
     }
+    case "closing":
+      return { ...b, chainNow: b.eventEnd - 10 };
+    case "live-ready":
+      return { ...b, eventStart: b.chainNow!, eventEnd: b.chainNow! + 3600 };
+    case "live-done":
+      return {
+        ...b,
+        eventStart: b.chainNow!,
+        eventEnd: b.chainNow! + 3600,
+        send: { account: WALLET, status: "success", hash: TX },
+      };
+    case "challenge-closing":
+      return { ...listed, challengeEndsAt: b.chainNow! + 10, guest: guest() };
+    case "challenge-late":
+      return {
+        ...listed,
+        guest: guest(),
+        moneySend: {
+          account: WALLET,
+          action: "challenge",
+          status: "error",
+          errorKind: "refused",
+          errorName: "TooLate",
+        },
+      };
     case "claim-rising":
       return { ...b, phase: 2, openCases: 2, guest: guest({ attended: true, claimable: 12500000000000000n }) };
     case "on-list-late":

@@ -12,12 +12,13 @@ import { GradientButton } from "@/components/ui/GradientButton";
 
 import { publishCase } from "@/lib/kleros/publishCase";
 import { executeRulingRequest } from "@/lib/kleros/ruling";
+import { CLOSE_SLACK } from "@/lib/web3/chain-time";
 
 import { DEFAULT_CHAIN_ID } from "@/config/chains";
 import { canRecordRuling, caseUrl, resolverCaseUrl } from "@/config/protocol";
 
 import { Messages } from "./Messages";
-import { Addr, ConfirmDialog, Figures, TxLink } from "./parts";
+import { Addr, ConfirmDialog, Figures, PendingLine, TxLink } from "./parts";
 import { useEventRecord } from "../hooks/useEventRecord";
 import { useLumaBook } from "../hooks/useLumaBook";
 import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
@@ -308,11 +309,7 @@ export function PayoutScreen() {
     <div className="flex flex-col gap-5" data-testid="payout">
       <h2 className="kb-h1">Payout</h2>
       {/* after a wallet switch away and back the row a send came from is forgotten: still say it is confirming */}
-      {target === null && event.pending && (
-        <p className="og-note" role="status" data-testid="pending">
-          {event.pending.text}
-        </p>
-      )}
+      {target === null && event.pending && <PendingLine pending={event.pending} />}
       {event.phase === "Ended" ? (
         <GlassCard className="og-card" data-testid="payout-ended">
           <h3 className="og-h2">Event ended</h3>
@@ -526,7 +523,7 @@ export function PayoutScreen() {
                   : "The organiser's time to answer this challenge ended, so this guest will be added when payouts are released. Nothing was sent.";
                 // addAttendees is refused once the challenge window is over, though a late challenge can still be
                 // sent to Kleros until its own answer window ends
-                const canAddThem = canMatch && now <= info.challengeEndsAt;
+                const canAddThem = canMatch && now + CLOSE_SLACK <= info.challengeEndsAt;
                 // a ruling the contract does not know (above 2) cannot be settled: it reverts
                 const ruled = c.state === 2 && c.isRuled === true && (c.ruling ?? 99) <= 2;
                 const canSettle = ruled && info.phase !== 0;

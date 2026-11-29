@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { revertName } from "@kickback/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Address, Hash } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
@@ -93,6 +94,8 @@ export function useGuestMoney(
     send.mutate(
       {
         expectedAccount: address,
+        // kept under the event, whatever the target (an approval goes to the token): a reload still sees it
+        recordKey: contract,
         onSent: (hash) => setSending((s) => ({ ...s, hash })),
         prepare: () => prepareGuestMoney(client, contract, address, action, amount, token, staker),
       },
@@ -109,6 +112,9 @@ export function useGuestMoney(
       status: send.status,
       error: send.error?.message,
       errorKind: send.error instanceof SendError ? send.error.kind : undefined,
+      /** The contract's custom error behind a refusal ("TooLate"): the card says why in plain words. */
+      errorName:
+        send.error instanceof SendError && send.error.kind === "refused" ? revertName(send.error.cause) : undefined,
     },
     withdraw: () => run("withdraw"),
     claim: () => run("claim"),

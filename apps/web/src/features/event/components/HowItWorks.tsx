@@ -118,7 +118,7 @@ function Coin({
 /** A cancelled event, or a missed deadline to confirm who came: every guest gets exactly their deposit back. */
 type RefundOnly = "cancelled" | "missed" | "empty" | null;
 
-function BackPanel({ amount, refundOnly }: { amount: string; refundOnly: RefundOnly }) {
+function BackPanel({ amount, refundOnly, live }: { amount: string; refundOnly: RefundOnly; live?: boolean }) {
   const { unit } = useAsset();
   const axis = useAxisId();
   const stroke = `url(#${axis})`;
@@ -183,6 +183,11 @@ function BackPanel({ amount, refundOnly }: { amount: string; refundOnly: RefundO
           </span>
         )}
       </div>
+      {live && !refundOnly && (
+        <p className="how-note" data-testid="how-live">
+          After the start, a deposit cannot be refunded if you are turned away.
+        </p>
+      )}
     </Panel>
   );
 }
@@ -328,7 +333,7 @@ function SplitFigure({ example }: { example: ShareExample }) {
   const ariaLabel = none
     ? inWait > 0
       ? `${depositsText}: ${example.attend} on the list.${paid ? heldNote : countedAria}`
-      : `${depositsText}: everyone ${past ? "attended" : "attends"}, so each attendee gets their deposit back.`
+      : `${depositsText}: everyone ${past ? "attended" : "attends"}, so each attendee ${paid ? "got" : "gets"} their deposit back.`
     : past
       ? `${depositsText}: ${example.attend} ${example.attend === 1 ? "guest attended" : "guests attended"} and ${example.noShows} did not. The ${noShowsPossessive} ${pool} ${unit} ${split}.${paid ? heldNote : countedAria}`
       : `${depositsText}: ${example.attend} ${example.attend === 1 ? "guest attends" : "guests attend"} and ${example.noShows} ${example.noShows === 1 ? "does" : "do"} not. The ${noShowsPossessive} ${pool} ${unit} ${split}.`;
@@ -412,7 +417,7 @@ function SplitFigure({ example }: { example: ShareExample }) {
         </span>
       </div>
       <div className="how-sum" data-testid="how-sum" data-back={example.back.toString()} data-attend={example.attend}>
-        <span>Each attendee gets back</span>
+        <span>{paid ? "Each attendee got back" : "Each attendee gets back"}</span>
         <b>
           {amount} + {bonus} {approx ? "≈" : "="} {cut(backRaw)} {unit}
         </b>
@@ -731,6 +736,8 @@ export interface HowItWorksProps {
   now?: number;
   /** The contract's phase: 0 open, 1 list posted, 2 paid out, 3 cancelled. */
   phase: number;
+  /** Unix seconds: the organiser can turn guests away (with a refund) until then. */
+  eventStart?: number;
   /** Kleros cases not settled yet. */
   openCases: number;
   /** Of those, the cases Kleros has ruled on; undefined when unknown. */
@@ -766,6 +773,7 @@ export function HowItWorks({
   matchPeriod,
   now,
   phase,
+  eventStart,
   openCases,
   ruledCases,
   challengeCount,
@@ -793,7 +801,11 @@ export function HowItWorks({
           How it works
         </h2>
         <div className="how-grid">
-          <BackPanel amount={amount} refundOnly={refundOnly} />
+          <BackPanel
+            amount={amount}
+            refundOnly={refundOnly}
+            live={phase === 0 && eventStart !== undefined && now !== undefined && now >= eventStart && now < eventEnd}
+          />
           <SplitPanel example={example} refundOnly={refundOnly} amount={amount} />
           <ListPanel
             refundOnly={refundOnly}

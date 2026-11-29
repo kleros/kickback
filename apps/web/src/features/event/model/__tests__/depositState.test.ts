@@ -754,6 +754,7 @@ describe("depositState: round 9 fixes", () => {
         ...c,
         openCases: 2,
         attendeeCount: 2,
+        payoutShare: share,
         guest: { ...c.guest!, claimable: share, ruledCase: { wallet: OTHER, ruling } },
         ...over,
       });
@@ -1081,5 +1082,179 @@ describe("the challenge transaction on the guest card", () => {
     expect(view.key).toBe("not-attended");
     expect(view.lines[1]!.link?.label).toBe("Deposit");
     expect(view.lines[1]!.link2?.label).toBe("Challenge");
+  });
+});
+
+describe("depositState: round 12 fixes", () => {
+  const texts = (v: ReturnType<typeof depositState>) => v.lines.map((l) => l.text);
+  const OTHER = "0x00000000000000000000000000000000000000ee" as const;
+
+  it("shows a deposit with more than 6 decimals exactly, never with ≈", () => {
+    const b = baseInput();
+    const view = depositState({ ...b, amount: 12345678900000000n, balance: parseEther("1") });
+    expect(view.key).toBe("ready");
+    const b2 = { ...b, amount: 12345678900000000n, asset: { ...b.asset, token: OTHER }, allowance: 0n };
+    const approve = depositState({ ...b2, tokenBalance: parseEther("1") });
+    expect(approve.button).toBe("Allow 0.0123456789 ETH");
+    expect(JSON.stringify(approve)).not.toContain("≈");
+  });
+
+  describe("the event's last seconds before the end", () => {
+    const b = baseInput();
+    const at = (secondsBeforeEnd: number, over: Partial<DepositInput> = {}) =>
+      depositState({ ...b, eventStart: b.eventEnd - 3600, chainNow: b.eventEnd - secondsBeforeEnd, ...over });
+    it("still offers the deposit 16 s before the end", () => {
+      expect(at(16).action).toBe("deposit");
+    });
+    it("holds the deposit back 10 s before the end", () => {
+      const view = at(10);
+      expect(view.key).toBe("closing");
+      expect(view.button).toBe("Deposits closing");
+      expect(view.disabled).toBe(true);
+      expect(texts(view)).toEqual(["Deposits close in a few seconds.", "A deposit sent now would arrive too late."]);
+    });
+    it("a visitor is asked to connect, with the same reason", () => {
+      const view = at(10, { wallet: { ...b.wallet, status: "disconnected", address: undefined, chainId: undefined } });
+      expect(view.action).toBe("connect");
+      expect(texts(view)[0]).toBe("Deposits close in a few seconds.");
+    });
+    it("a turned-away guest keeps their card", () => {
+      const view = at(10, {
+        guest: {
+          status: 2,
+          attended: false,
+          claimable: 0n,
+          claimableEth: 0n,
+          sharePaid: 0n,
+          challenge: { state: 0, matchEndsAt: 0, arbitratorDisputeID: 0n, deposit: 0n, localDisputeID: 0n },
+        },
+      });
+      expect(view.key).toBe("refunded");
+      expect(JSON.stringify(view)).toContain("This wallet cannot deposit again.");
+    });
+    it("is closed at the end", () => {
+      expect(at(0).key).toBe("closed");
+    });
+    it("a deposit sent 20 s before the end still shows pending, then success", () => {
+      const pendingInput = {
+        send: { account: FIXTURE.wallet, status: "pending" as const, startedAt: FIXTURE.nowMs - 20_000 },
+        sent: {
+          data: "0xd0e30db0",
+          value: b.amount.toString(),
+          outcome: "pending" as const,
+          hash: FIXTURE.tx,
+          at: FIXTURE.nowMs - 19_000,
+        },
+      };
+      expect(at(5, pendingInput).key).toBe("pending");
+      expect(at(5, { send: { account: FIXTURE.wallet, status: "success", hash: FIXTURE.tx } }).key).toBe("done");
+    });
+  });
+
+  describe("after the start, while deposits are open", () => {
+    const b = baseInput();
+    const live = { ...b, eventStart: b.chainNow!, eventEnd: b.chainNow! + 3600 };
+    it("warns before an ETH deposit that a guest turned away now gets no refund", () => {
+      for (const chainNow of [live.eventStart, live.eventEnd - 60]) {
+        const view = depositState({ ...live, chainNow });
+        expect(view.action).toBe("deposit");
+        expect(view.foot).toBe("Turned away after the start? No refund.");
+        expect(view.lines[0]).toMatchObject({ text: "Started: deposit once you are let in.", tone: "warn" });
+      }
+    });
+    it("warns in the token flow too, keeping its step lines", () => {
+      const token = { ...live, asset: { ...live.asset, token: OTHER }, tokenBalance: b.amount };
+      const approve = depositState({ ...token, allowance: 0n });
+      expect(approve.action).toBe("approve");
+      expect(approve.foot).toBe("Turned away after the start? No refund.");
+      expect(approve.lines[0]!.text).toMatch(/^Step 1 of 2/);
+      const ready = depositState({ ...token, allowance: b.amount, chainNow: live.eventEnd - 60 });
+      expect(ready.foot).toBe("Turned away after the start? No refund.");
+      expect(ready.lines[0]!.text).toMatch(/^Step 2 of 2/);
+    });
+    it("before the start, the usual Luma line", () => {
+      expect(depositState(b).foot).toBe("Then give Luma your deposit link.");
+    });
+    it("a deposit made after the start is pasted in Luma to be checked in, not approved", () => {
+      const view = depositState({ ...live, send: { account: FIXTURE.wallet, status: "success", hash: FIXTURE.tx } });
+      expect(view.key).toBe("done");
+      expect(view.foot).toBe("Paste it in Luma at check-in.");
+    });
+  });
+
+  describe("a challenge in the window's last seconds", () => {
+    const listed = {
+      ...galleryInput("challenge"),
+    };
+    const ends = listed.challengeEndsAt!;
+    it("is offered 16 s before the close, and held back 10 s before", () => {
+      expect(depositState({ ...listed, chainNow: ends - 16 }).action).toBe("challenge");
+      const closing = depositState({ ...listed, chainNow: ends - 10 });
+      expect(closing.action).toBe("none");
+      expect(closing.button).toBe("Challenges closing");
+      expect(texts(closing)).toEqual([
+        "Challenges close in a few seconds.",
+        "A challenge sent now would arrive too late.",
+      ]);
+    });
+    it("a challenge refused as too late says why and shows the closed card", () => {
+      const view = depositState({
+        ...listed,
+        chainNow: ends - 30,
+        moneySend: {
+          account: listed.wallet.address,
+          action: "challenge",
+          status: "error",
+          errorKind: "refused",
+          errorName: "TooLate",
+        },
+      });
+      expect(view.action).toBe("none");
+      expect(view.button).toBe("Challenges closed");
+      expect(texts(view)).toEqual(["Challenges have just closed.", "Nothing was sent."]);
+    });
+    it("an unknown refusal keeps the generic line", () => {
+      const view = depositState({
+        ...listed,
+        chainNow: ends - 30,
+        moneySend: { account: listed.wallet.address, action: "challenge", status: "error", errorKind: "refused" },
+      });
+      expect(texts(view)[0]).toBe("This would fail now. Nothing was sent.");
+    });
+  });
+
+  it("the settle-first rise counts the payout share once, even with a refused (owed) payment", () => {
+    const c = galleryInput("claim");
+    const share = 12500000000000000n;
+    const view = depositState({
+      ...c,
+      openCases: 2,
+      attendeeCount: 2,
+      payoutShare: share,
+      // the push was refused: paid out on the books and owed back as claimable
+      guest: { ...c.guest!, sharePaid: share, claimable: share, ruledCase: { wallet: OTHER, ruling: 2 } },
+    });
+    // 0.0125 + 0.0125 / 3 = 0.016667, not 0.0125 + 0.025 / 3
+    expect(texts(view)[1]).toBe("Your payout then rises to ≈0.016667 ETH.");
+    const unknown = depositState({
+      ...c,
+      openCases: 2,
+      attendeeCount: 2,
+      guest: { ...c.guest!, claimable: share, ruledCase: { wallet: OTHER, ruling: 2 } },
+    });
+    expect(texts(unknown)[1]).toBe("Your payout then rises.");
+  });
+
+  it("a pending token approval kept under the event locks the card instead of offering Allow again", () => {
+    const b = baseInput();
+    const view = depositState({
+      ...b,
+      asset: { ...b.asset, token: OTHER },
+      tokenBalance: b.amount,
+      allowance: 0n,
+      sent: { outcome: "pending", hash: FIXTURE.tx, at: FIXTURE.nowMs - 5000, data: "0x095ea7b3", value: "0" },
+    });
+    expect(view.key).toBe("earlier");
+    expect(view.action).toBe("none");
   });
 });

@@ -10,7 +10,7 @@ import { usePublicClient } from "wagmi";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { GradientButton } from "@/components/ui/GradientButton";
 
-import { readBlockTimes } from "@/lib/web3/chain-time";
+import { CLOSE_SLACK, readBlockTimes } from "@/lib/web3/chain-time";
 
 import { DEFAULT_CHAIN, DEFAULT_CHAIN_ID } from "@/config/chains";
 
@@ -32,12 +32,12 @@ import {
   type WalletRecord,
 } from "../model/record";
 import { gate } from "../model/shared";
-import { assetText, shortHex } from "../model/view";
+import { exactAssetText, shortHex } from "../model/view";
 import type { GuestRow, OrganiserState } from "../operations/read";
 import { tx } from "../operations/tx";
 
 /** Seconds before the start when turning guests away stops: about one block, so a send still lands in time. */
-const TURN_AWAY_SLACK = 15;
+const TURN_AWAY_SLACK = CLOSE_SLACK;
 
 /** Numbers the payments of one kind only when there are several: "Payout", or "Payout 1", "Payout 2". */
 const numbered = (label: string, list: readonly { tx: string; block: bigint }[]) =>
@@ -681,6 +681,7 @@ export function GuestsScreen() {
           check={luma.check}
           closed={closed}
           ended={ended}
+          started={live}
           recordOf={recOf}
           owner={info.owner}
           me={event.account}
@@ -713,7 +714,7 @@ export function GuestsScreen() {
           <h2 className="og-h2">All deposits</h2>
           <p className="og-lede">
             {open
-              ? `${lead}Until the event starts, you can turn anyone away: they get their ${assetText(info.depositAmount, info)} back in full and cannot deposit again.`
+              ? `${lead}Until the event starts, you can turn anyone away: they get their ${exactAssetText(info.depositAmount, info)} back in full and cannot deposit again.`
               : live
                 ? `${lead}Guests can only be turned away before the event starts, so let in every walk-in who has deposited.`
                 : info.phase === 0 && now < info.eventStart
@@ -832,7 +833,7 @@ export function GuestsScreen() {
                       <span className="og-mono">{shortHex(row.wallet)}</span>
                       {isNew(row.wallet) && <span className="og-new">New</span>}
                     </span>
-                    <span className="og-cell-hide kb-num">{assetText(info.depositAmount, info)}</span>
+                    <span className="og-cell-hide kb-num">{exactAssetText(info.depositAmount, info)}</span>
                     <span className="og-cell-txs" data-testid="guest-txs">
                       <span className="og-only-phone og-note">Transactions:</span>
                       {txLinks(recOf(row.wallet)).map((link) =>
@@ -923,7 +924,7 @@ export function GuestsScreen() {
                 : "The event has started, so guests can no longer be turned away. Nothing was sent.",
           )}
           title={first.length === 1 ? "Turn a guest away" : `Turn ${first.length} guests away`}
-          intro={`${first.length === 1 ? "They get" : "Each guest gets"} ${assetText(info.depositAmount, info)} back now and cannot deposit for this event again.${
+          intro={`${first.length === 1 ? "They get" : "Each guest gets"} ${exactAssetText(info.depositAmount, info)} back now and cannot deposit for this event again.${
             batched
               ? ` This sends the first ${first.length} of ${chosen.length}. Send the rest after it is confirmed.`
               : ""
@@ -931,7 +932,7 @@ export function GuestsScreen() {
           words={[]}
           figures={[
             { label: "Guests", value: String(first.length) },
-            { label: "To refund", value: assetText(info.depositAmount * BigInt(first.length), info) },
+            { label: "To refund", value: exactAssetText(info.depositAmount * BigInt(first.length), info) },
           ]}
           extra={
             // each guest on its own: the name (body font) above a short address that never breaks; the full

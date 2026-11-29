@@ -9,7 +9,9 @@ export function Shell({ children }: { children: ReactNode }) {
     <>
       <Aurora />
       <Header />
-      <main className="kb-main kb-page">{children}</main>
+      <main id="main" tabIndex={-1} className="kb-main kb-page">
+        {children}
+      </main>
       <Footer />
     </>
   );

@@ -370,6 +370,20 @@ describe("the pending record", () => {
     expect(storage.map.has(sentTxKey(1, EVENT, ALICE))).toBe(true);
   });
 
+  it("is kept under the caller's recordKey (an approval sent to the token is the event's step)", async () => {
+    const { client, deps, prepare, storage, sent } = setup();
+    const TOKEN = "0x00000000000000000000000000000000000000aa" as Address;
+    prepare.mockResolvedValueOnce({ ...DEPOSIT, to: TOKEN });
+    let seen: unknown;
+    client.waitForTransactionReceipt.mockImplementationOnce(async () => {
+      seen = sent.read(1, EVENT, ALICE);
+      return new Promise(() => {}) as never;
+    });
+    void sendTx(deps, { prepare, recordKey: EVENT });
+    await vi.waitFor(() => expect(seen).toMatchObject({ hash: HASH, contract: EVENT }));
+    expect(storage.map.has(sentTxKey(1, TOKEN, ALICE))).toBe(false);
+  });
+
   it("is not written when the caller keeps no record", async () => {
     const { client, deps, prepare, storage } = setup();
     await sendTx({ ...deps, sent: undefined }, { prepare });

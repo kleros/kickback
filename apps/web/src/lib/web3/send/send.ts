@@ -80,6 +80,11 @@ export interface SendArgs {
   prepare: () => Promise<TxRequest>;
   /** Called once the wallet has signed and broadcast, before the receipt is awaited. */
   onSent?: (hash: Hash) => void;
+  /**
+   * The contract the record is kept under, when it is not the request's target: a token approval (sent to the
+   * token) or a ruling's execution (sent to the arbitrator) is the event's own step, and the event's page reads it.
+   */
+  recordKey?: Address;
 }
 
 export type SendErrorKind =
@@ -167,7 +172,7 @@ export async function sendTx(deps: SendDeps, args: SendArgs): Promise<Transactio
 
 async function sendLocked(
   deps: SendDeps,
-  { prepare, expectedAccount, onSent }: SendArgs,
+  { prepare, expectedAccount, onSent, recordKey: recordAs }: SendArgs,
   holder: Address,
 ): Promise<TransactionReceipt> {
   const { client, wallet, chainId, errorText, gasLimitFor, sent } = deps;
@@ -198,7 +203,7 @@ async function sendLocked(
   if (!request.to && data === "0x")
     throw new SendError("refused", "There is no contract code to deploy, so nothing was sent.");
   const tx = { account, ...(request.to ? { to: request.to } : {}), data, value: request.value ?? 0n } as const;
-  const recordKey = request.to ?? DEPLOY_RECORD_KEY;
+  const recordKey = recordAs ?? request.to ?? DEPLOY_RECORD_KEY;
   noteSendLock(holder, { contract: recordKey });
 
   const stillSame = () => {

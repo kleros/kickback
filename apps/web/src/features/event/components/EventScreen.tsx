@@ -24,7 +24,7 @@ import {
 } from "../api/useEvent";
 import { useDepositState } from "../hooks/useDepositState";
 import { useReceiptShare } from "../hooks/useReceiptShare";
-import { unitsText } from "../model/depositState";
+import { exactUnitsText } from "../model/depositState";
 import { shareExample } from "../model/share";
 
 const COURT = courtName(DEFAULT_CHAIN_ID);
@@ -37,7 +37,7 @@ function LoadedEvent({ event, from }: { event: KickbackEvent; from?: string }) {
   const created = useCreatedBlock(event.contract, from === undefined ? undefined : Number(from));
   const releasedBlock = useReleasedBlock(event.contract, created.data, event.phase === 2).data;
   const releasedAt = useBlockTime(releasedBlock ?? undefined).data;
-  const amount = unitsText(event.depositAmount, event.decimals);
+  const amount = exactUnitsText(event.depositAmount, event.decimals);
   // once the list is posted, the example uses it; once paid, the real share
   const listed = event.phase === 1 || event.phase === 2 ? event.attendeeCount : undefined;
   // open cases and challenges still waiting each take a share at the release, as the Payout tab counts them; a
@@ -98,6 +98,7 @@ function LoadedEvent({ event, from }: { event: KickbackEvent; from?: string }) {
         unit={event.symbol}
         decimals={event.decimals}
         example={example}
+        eventStart={event.eventStart}
         eventEnd={event.eventEnd}
         claimDeadline={event.claimDeadline}
         challengePeriod={event.challengePeriod}

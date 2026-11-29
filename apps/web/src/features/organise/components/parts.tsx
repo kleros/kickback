@@ -245,6 +245,25 @@ export function TxLink({ tx, testId }: { tx: string; testId?: string }) {
   );
 }
 
+/**
+ * A send still confirming: its sentence, with the transaction linked once the wallet has broadcast it
+ * ("Closing the list… Waiting for confirmation (0x3bd2…e2ec ↗).").
+ */
+export function PendingLine({ pending }: { pending: { text: string; hash: string | null } }) {
+  return (
+    <p className="og-note" role="status" data-testid="pending">
+      {pending.hash ? (
+        <>
+          {pending.text.replace(/\.$/, "")} (<TxLink tx={pending.hash} testId="pending-tx" />
+          ).
+        </>
+      ) : (
+        pending.text
+      )}
+    </p>
+  );
+}
+
 /** A wallet, short: an explorer link when the chain has one, else the short address (the full one on hover). */
 export function Addr({ address, testId }: { address: string; testId?: string }) {
   const explorer = DEFAULT_CHAIN.blockExplorers?.default.url;

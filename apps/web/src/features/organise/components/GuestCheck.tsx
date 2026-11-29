@@ -57,6 +57,7 @@ export function GuestCheck({
   check: remember,
   closed,
   ended,
+  started,
   statusOf,
   recordOf,
   owner,
@@ -71,6 +72,8 @@ export function GuestCheck({
   closed?: "cancelled" | "missed";
   /** The event has ended (or its list is closed, or it is paid out): nothing is left to approve on Luma. */
   ended?: boolean;
+  /** The event has started (deposits still open): nobody can be turned away with a refund any more. */
+  started?: boolean;
   /** The wallet's status as the guest list shows it ("Came", "Not on the list", "With Kleros"). */
   statusOf?: (wallet: string) => string | undefined;
   /** The wallet's transactions, from the event's record, to say how its refund left the event. */
@@ -210,6 +213,14 @@ export function GuestCheck({
         text: "Nothing to do. Do not approve a second request with this deposit.",
         wallet,
         done: true,
+      };
+    // after the start a reject reverts: turning them away would keep their deposit, so say how to give it back
+    if (started)
+      return {
+        tone: "ok",
+        title: "Deposit found: approve",
+        text: "The event has started, so turning them away would no longer refund them. Approve them on Luma, then mark it below. If you cannot let them in, add them to the attendance list after the event, so their deposit comes back.",
+        wallet,
       };
     return {
       tone: "ok",

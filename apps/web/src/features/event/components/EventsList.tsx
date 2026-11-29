@@ -13,7 +13,7 @@ import { DEFAULT_CHAIN_ID } from "@/config/chains";
 import { paths } from "@/config/paths";
 
 import { useEvent, type KickbackEvent } from "../api/useEvent";
-import { unitsText } from "../model/depositState";
+import { exactUnitsText } from "../model/depositState";
 import type { ListedEvent } from "../model/listing";
 import { eventDateText, isShowableTime } from "../model/when";
 
@@ -68,7 +68,7 @@ function EventRow({
           <span className="home-event-side">
             <span className="home-event-amount kb-num">
               {data ? (
-                `${unitsText(data.depositAmount, data.decimals)} ${data.symbol}`
+                `${exactUnitsText(data.depositAmount, data.decimals)} ${data.symbol}`
               ) : event.isError ? null : (
                 <i className="home-skel w-16" />
               )}

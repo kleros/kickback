@@ -1,5 +1,5 @@
 import { readableUnits } from "@kickback/core";
-import { isAddress, type Address } from "viem";
+import { formatUnits, isAddress, type Address } from "viem";
 
 import { isShowableTime } from "@/utils/time";
 
@@ -11,6 +11,11 @@ export const assetText = (
   units: bigint | null | undefined,
   asset: { symbol: string; decimals: number } = { symbol: "ETH", decimals: 18 },
 ) => (units === null || units === undefined ? "—" : `${readableUnits(units, asset.decimals)} ${asset.symbol}`);
+/** A configured amount (the deposit, or a whole multiple of it) in full, never rounded: "0.0123456789 ETH". */
+export const exactAssetText = (
+  units: bigint | null | undefined,
+  asset: { symbol: string; decimals: number } = { symbol: "ETH", decimals: 18 },
+) => (units === null || units === undefined ? "—" : `${formatUnits(units, asset.decimals)} ${asset.symbol}`);
 export const ethText = (units: bigint | null | undefined) => assetText(units);
 
 /**

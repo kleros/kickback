@@ -24,7 +24,7 @@ import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
 import { cameRuledCount, lostRuledCount, projectedShare, shareAfterSettling, unpaidLede } from "../model/payout";
 import { casesLine, isFull, NEXT_STEP, payoutsReadyStep, type NextStep } from "../model/phase";
 import { heldSplitCount } from "../model/record";
-import { assetText, TYPED_WORDS, when } from "../model/view";
+import { assetText, exactAssetText, TYPED_WORDS, when } from "../model/view";
 import { browserZone, eventZone, zoneLabel } from "../model/zone";
 import { tx } from "../operations/tx";
 
@@ -469,7 +469,7 @@ export function OverviewScreen({ court }: { court: string }) {
         )}
         <Figures
           rows={[
-            { label: "Deposit", value: assetText(info.depositAmount, info) },
+            { label: "Deposit", value: exactAssetText(info.depositAmount, info) },
             { label: "Capacity", value: info.capacity ? String(info.capacity) : "No limit" },
             { label: startLabel, value: when(info.eventStart) },
             // a cancelled event has no deadline left to meet: it shows its cancellation instead
