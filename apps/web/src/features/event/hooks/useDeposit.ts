@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { presenceEventAbi } from "@kickback/contracts";
-import { isEth } from "@kickback/core";
+import { errorText, isEth } from "@kickback/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { encodeFunctionData, type Address } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
@@ -32,6 +32,8 @@ export function useDeposit(contract: Address, token: Address, shownAmount: bigin
   };
   const send = useSend({
     record: true,
+    // a token deposit's refusal is about the token, never ETH amounts
+    errorText: (error) => errorText(error, undefined, { tokenDeposit: !isEth(token) }),
     onSuccess: refresh,
     // a refused deposit (event just filled, wallet turned away, deposits closed): let the card's own states take over
     onError: (error) => {

@@ -131,13 +131,22 @@ export function GuestCheck({
     const cached = guests.find((g) => g.wallet.toLowerCase() === wallet.toLowerCase())?.status;
     const status = Math.max(live ?? 0, cached ?? 0);
     // once the event is over there is nothing to approve: the titles state the fact, not an instruction
-    if (status === 0)
+    if (status === 0) {
+      // approved on Luma with no deposit: their Luma registration still works, so it must be declined there (as the Luma match card says)
+      if (!ended && lumaOf?.(wallet) === "approved")
+        return {
+          tone: "err",
+          title: "No deposit: decline them on Luma",
+          text: "The Luma export shows them as approved, so their Luma registration still works, but this wallet has not deposited.",
+          wallet,
+        };
       return {
         tone: "err",
         title: ended ? "No deposit" : "No deposit: do not approve",
         text: "This wallet did not deposit.",
         wallet,
       };
+    }
     if (status === 2) {
       // turned away after being approved on Luma: their Luma registration still works, so it must be declined there
       const luma = lumaOf?.(wallet);

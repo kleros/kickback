@@ -14,23 +14,32 @@ export const assetText = (
 export const ethText = (units: bigint | null | undefined) => assetText(units);
 
 /**
- * A deadline as the organiser reads it, on this device's clock with its time zone: "Thu 26 Nov, 07:50 GMT".
+ * A deadline as the organiser reads it, on this device's clock with its time zone: "Thu 26 Nov, 07:50 GMT", with
+ * the year when it is not this year ("Wed 15 Dec 2027, 09:58 GMT", as the guest page shows it).
  * The date and the time are each kept on one line; the line can break only after the comma.
  */
-export const when = (unix: number) =>
-  isShowableTime(unix)
-    ? new Intl.DateTimeFormat("en-GB", {
-        weekday: "short",
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-        timeZoneName: "short",
-      })
-        .format(new Date(unix * 1000))
-        .replace(/ (?!\d{2}:)/g, "\u00a0")
-    : "Date not available";
+export const when = (unix: number) => {
+  if (!isShowableTime(unix)) return "Date not available";
+  const d = new Date(unix * 1000);
+  const otherYear = d.getFullYear() !== new Date().getFullYear();
+  return (
+    new Intl.DateTimeFormat("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      ...(otherYear ? { year: "numeric" as const } : {}),
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZoneName: "short",
+    })
+      .format(d)
+      // "Wed, 15 Dec 2027 at 09:58" (some ICU versions) reads "Wed 15 Dec 2027, 09:58", as zonedDateText has it
+      .replace(/^(\w+),? /, "$1 ")
+      .replace(/ at /, ", ")
+      .replace(/ (?!\d{2}:)/g, "\u00a0")
+  );
+};
 
 export type Tone = "live" | "ok" | "warn" | "end";
 

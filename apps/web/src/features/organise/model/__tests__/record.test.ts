@@ -202,6 +202,30 @@ describe("recordTime", () => {
     const [, row] = csv.trim().split("\n");
     expect(row).toContain('"Sun 29 Nov 2026, 18:55 UTC",t3');
   });
+
+  it("puts a step's wallet (the event contract) in the Wallet column", () => {
+    const csv = recordCsv(
+      [],
+      [
+        {
+          label: "Event created",
+          wallet: "https://etherscan.io/address/0xAbc",
+          detail: "Party; deposit 0.01 ETH",
+          tx: "t1",
+        },
+      ],
+    );
+    const [head, row] = csv.trim().split("\n");
+    const cells = row!.split(",");
+    expect(cells[head!.split(",").indexOf("Wallet")]).toBe("https://etherscan.io/address/0xAbc");
+    expect(cells[0]).toBe("Event created");
+    // a step without one keeps the Wallet column empty
+    const plain = recordCsv([], [{ label: "Payouts released", tx: "t3" }])
+      .trim()
+      .split("\n")[1]!
+      .split(",");
+    expect(plain[1]).toBe("");
+  });
 });
 
 describe("foldRecord: handovers to another organiser", () => {

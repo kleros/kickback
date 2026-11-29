@@ -59,6 +59,9 @@ export function guestStatus(
   }
   // after the release a guest off the list has had their deposit shared among the attendees
   const why = settledWhy(row.challenge);
-  if (phase === 2) return { text: `Did not come${why} · deposit shared`, tone: "end" };
+  // Kleros refusing to rule says nothing about whether they came: they stay off the list
+  const refusedToRule = row.challenge?.state === 3 && row.challenge.ruling === 0;
+  if (phase === 2)
+    return { text: `${refusedToRule ? "Not on the list" : "Did not come"}${why} · deposit shared`, tone: "end" };
   return { text: `Not on the list${why}`, tone: "end" };
 }

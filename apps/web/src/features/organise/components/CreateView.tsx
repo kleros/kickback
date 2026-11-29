@@ -223,6 +223,22 @@ export function CreateScreen() {
   }, [accountKey]);
   const tokenAddress = form.token.trim();
   const token = useToken(form.asset === "token" ? tokenAddress : "");
+  // what is wrong with the token address, said the same way under the field and under the Create button
+  const fullAddress = /^0x[0-9a-fA-F]{40}$/.test(tokenAddress);
+  const tokenProblem =
+    form.asset !== "token"
+      ? undefined
+      : !tokenAddress
+        ? "Paste the token's contract address."
+        : !fullAddress
+          ? "Paste the token's full contract address (0x followed by 40 characters)."
+          : !isAddress(tokenAddress)
+            ? "This address has a typo (its capital letters do not match). Copy the token's contract address again."
+            : token.isError
+              ? `This address is not a token on ${DEFAULT_CHAIN.name}. Paste the token's contract address.`
+              : !token.data
+                ? "Wait for the token's name to load."
+                : undefined;
   const fee = useChallengeFee().data;
   // recorded, so a reload while the create confirms still knows about it (and does not offer a second create)
   const send = useSend({ record: true });
@@ -312,7 +328,7 @@ export function CreateScreen() {
         "Write the deposit without a thousands separator, such as 1000, or use a dot for decimals, such as 1.5.",
       );
     if (!/^\d+(\.\d+)?$/.test(deposit)) throw new Error("Enter the deposit as a number, such as 0.01 or 25.");
-    if (!asset) throw new Error("Paste the token's contract address and wait for its name to load.");
+    if (!asset) throw new Error(tokenProblem ?? "Paste the token's contract address.");
     // parseUnits would round extra decimals silently, and the deposit cannot change once the event exists
     const places = (deposit.split(".")[1] ?? "").length;
     if (places > asset.decimals)
@@ -563,11 +579,23 @@ export function CreateScreen() {
                   ? `${token.data.symbol}, ${token.data.decimals} decimal places`
                   : token.isError
                     ? "Not a token on this network."
-                    : "0x…"
+                    : tokenAddress && !isAddress(tokenAddress)
+                      ? fullAddress
+                        ? "This address has a typo in its capital letters."
+                        : "Incomplete address: 0x followed by 40 characters."
+                      : token.isFetching
+                        ? "Loading the token…"
+                        : "0x…"
               }
             >
               <input className="og-input is-mono" value={form.token} spellCheck={false} onChange={set("token")} />
             </Field>
+          )}
+          {form.asset === "token" && (
+            <p className="og-note is-full -mt-2.5">
+              Tokens that keep a fee on each transfer, or that change balances on their own (rebasing), cannot take
+              deposits.
+            </p>
           )}
           <Field
             label="Time zone of the event"

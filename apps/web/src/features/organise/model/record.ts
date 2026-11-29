@@ -366,7 +366,7 @@ export type RecordCsvRow = Partial<Record<(typeof RECORD_COLUMNS)[number][0], st
 /** The record as a CSV an organiser can keep or send: one row per wallet, then the event-wide steps. */
 export function recordCsv(
   rows: readonly RecordCsvRow[],
-  steps: readonly { label: string; detail?: string; tx: string; time?: string }[],
+  steps: readonly { label: string; detail?: string; tx: string; time?: string; wallet?: string }[],
 ) {
   const lines = [
     RECORD_COLUMNS.map(([, header]) => header),
@@ -375,13 +375,15 @@ export function recordCsv(
       RECORD_COLUMNS.map(([key]) =>
         key === "name"
           ? s.label
-          : key === "status"
-            ? (s.detail ?? "")
-            : key === "stepTx"
-              ? s.tx
-              : key === "time"
-                ? (s.time ?? "")
-                : "",
+          : key === "wallet"
+            ? (s.wallet ?? "")
+            : key === "status"
+              ? (s.detail ?? "")
+              : key === "stepTx"
+                ? s.tx
+                : key === "time"
+                  ? (s.time ?? "")
+                  : "",
       ),
     ),
   ];

@@ -116,7 +116,7 @@ function Coin({
 }
 
 /** A cancelled event, or a missed deadline to confirm who came: every guest gets exactly their deposit back. */
-type RefundOnly = "cancelled" | "missed" | null;
+type RefundOnly = "cancelled" | "missed" | "empty" | null;
 
 function BackPanel({ amount, refundOnly }: { amount: string; refundOnly: RefundOnly }) {
   const { unit } = useAsset();
@@ -164,6 +164,10 @@ function BackPanel({ amount, refundOnly }: { amount: string; refundOnly: RefundO
           <span>
             <b>Attendance</b>not confirmed in time
           </span>
+        ) : refundOnly === "empty" ? (
+          <span>
+            <b>Ended</b>no deposits held
+          </span>
         ) : (
           <span>
             <b>Attend</b>checked in
@@ -199,7 +203,9 @@ function SplitPanel({
         <p className="how-note" data-testid="how-refund-only">
           {refundOnly === "cancelled"
             ? `The organiser cancelled this event, so no deposits are shared: every guest gets back exactly ${deposit} ${unit}.`
-            : `Attendance was not confirmed by the deadline, so no deposits are shared: every guest can withdraw exactly ${deposit} ${unit}.`}
+            : refundOnly === "empty"
+              ? "No guest had a deposit when the event ended, so there was nothing to share."
+              : `Attendance was not confirmed by the deadline, so no deposits are shared: every guest can withdraw exactly ${deposit} ${unit}.`}
         </p>
       </Panel>
     );
@@ -516,7 +522,9 @@ function ListPanel({
         <p className="how-note" data-testid="challenge-fee">
           {refundOnly === "cancelled"
             ? "The organiser cancelled this event, so there is no list to challenge."
-            : "Attendance was not confirmed in time, so there is no list to challenge."}
+            : refundOnly === "empty"
+              ? "No guest had a deposit when the event ended, so there is no list to challenge."
+              : "Attendance was not confirmed in time, so there is no list to challenge."}
         </p>
       ) : over ? (
         <p className="how-note" data-testid="challenge-fee">
@@ -547,9 +555,12 @@ function TimelinePanel({
   now,
   phase,
   releasedAt,
+  empty = false,
 }: {
   eventEnd: number;
   claimDeadline: number;
+  /** Nobody held a deposit at the end: no deadline to miss. */
+  empty?: boolean;
   /** Unix seconds of the block that released payouts; undefined until known (never guessed). */
   releasedAt?: number;
   /** The contract's phase: 0 open, 1 list posted, 2 paid out, 3 cancelled. */
@@ -563,7 +574,7 @@ function TimelinePanel({
   const axis = useAxisId();
   const stroke = `url(#${axis})`;
   const cancelled = phase === 3;
-  const missed = phase === 0 && now !== undefined && now > claimDeadline;
+  const missed = !empty && phase === 0 && now !== undefined && now > claimDeadline;
   // paid out: the strip tells what happened
   const done = phase === 2;
   const ended = done || cancelled || (now !== undefined && now >= eventEnd);
@@ -579,8 +590,11 @@ function TimelinePanel({
           ...(done && releasedAt ? [["Payouts released", releasedAt] as const] : []),
         ]
       : [
-          [now !== undefined && now >= eventEnd ? "Deposits closed" : "Deposits close", eventEnd],
-          [missed ? "Attendance not confirmed by" : "Attendance confirmed by", claimDeadline],
+          [now !== undefined && now >= eventEnd ? "Deposits closed" : "Deposits close", eventEnd] as const,
+          // nobody held a deposit at the end: nothing to confirm, so no confirm-by date
+          ...(empty
+            ? []
+            : [[missed ? "Attendance not confirmed by" : "Attendance confirmed by", claimDeadline] as const]),
         ];
   return (
     <Panel title="When does it all happen?" testId="how-deadlines">
@@ -591,9 +605,11 @@ function TimelinePanel({
         aria-label={
           cancelled
             ? "The organiser cancelled this event; every guest gets their full deposit back."
-            : missed
-              ? "Deposits closed when the event ended; who came was not confirmed in time, so every guest can withdraw their full deposit."
-              : `Deposits close when the event ends; who came is confirmed by the deadline; ${spanText(challengePeriod)} for challenges; then payouts.`
+            : empty
+              ? "Deposits closed when the event ended, with no deposits held."
+              : missed
+                ? "Deposits closed when the event ended; who came was not confirmed in time, so every guest can withdraw their full deposit."
+                : `Deposits close when the event ends; who came is confirmed by the deadline; ${spanText(challengePeriod)} for challenges; then payouts.`
         }
       >
         <Axis id={axis} />
@@ -603,7 +619,7 @@ function TimelinePanel({
         <circle cx="153" cy="34" r="6" className="card pop" style={d(450)} />
         <circle cx="255" cy="34" r="6" className="card pop" style={d(700)} />
         <circle cx="357" cy="34" r="6" fill="var(--kb-ok)" className="pop" style={d(950)} />
-        {!cancelled && !missed && (
+        {!cancelled && !missed && !empty && (
           <>
             <path d="M153 14h102M153 10v8M255 10v8" className="ink" />
             <text x="204" y="9" textAnchor="middle" className="dim">
@@ -634,16 +650,18 @@ function TimelinePanel({
               <b>{ended ? "Ended" : "Ends"}</b>
               {ended ? "deposits closed" : "deposits close"}
             </span>
-            {missed ? (
+            {missed || empty ? (
               <>
                 <span>
-                  <b>Attendance</b>not confirmed in time
+                  <b>Attendance</b>
+                  {empty ? "no deposits to confirm" : "not confirmed in time"}
                 </span>
                 <span>
                   <b>Challenges</b>none
                 </span>
                 <span>
-                  <b>Refunds</b>withdrawn by guests or sent by the organiser
+                  <b>Refunds</b>
+                  {empty ? "none needed" : "withdrawn by guests or sent by the organiser"}
                 </span>
               </>
             ) : (
@@ -681,9 +699,11 @@ function TimelinePanel({
         <p className="how-note">
           {cancelled
             ? "The organiser cancelled this event, so every guest who still has a deposit can withdraw it in full."
-            : missed
-              ? "Attendance was not confirmed in time, so every guest who still has a deposit can withdraw it in full."
-              : "If attendance is not confirmed by the deadline, every guest can withdraw their full deposit."}
+            : empty
+              ? "No guest had a deposit when the event ended, so there was nothing to confirm."
+              : missed
+                ? "Attendance was not confirmed in time, so every guest who still has a deposit can withdraw it in full."
+                : "If attendance is not confirmed by the deadline, every guest can withdraw their full deposit."}
         </p>
       )}
     </Panel>
@@ -721,6 +741,8 @@ export interface HowItWorksProps {
   casesSent?: number;
   /** Unix seconds of the block that released payouts, once read. */
   releasedAt?: number;
+  /** Whether any guest held a deposit when the event ended; undefined when unknown. */
+  heldAtEnd?: boolean;
   /** The closing button: back up to the card. */
   onDeposit: () => void;
   /** Its label, the card's own next step ("Allow 25 USDC" before a token's allowance); "Deposit …" by default. */
@@ -752,9 +774,18 @@ export function HowItWorks({
   depositOpen,
   ctaLabel,
   releasedAt,
+  heldAtEnd,
 }: HowItWorksProps) {
+  // nobody held a deposit at the end: there was nothing to confirm, so no deadline was missed
+  const empty = phase === 0 && now !== undefined && now >= eventEnd && heldAtEnd === false;
   const refundOnly: RefundOnly =
-    phase === 3 ? "cancelled" : phase === 0 && now !== undefined && now > claimDeadline ? "missed" : null;
+    phase === 3
+      ? "cancelled"
+      : empty
+        ? "empty"
+        : phase === 0 && now !== undefined && now > claimDeadline
+          ? "missed"
+          : null;
   return (
     <Asset.Provider value={{ unit, decimals }}>
       <section id={HOW_IT_WORKS_ID} className="kb-how" aria-labelledby="how-title">
@@ -787,6 +818,7 @@ export function HowItWorks({
             now={now}
             phase={phase}
             releasedAt={releasedAt}
+            empty={empty}
           />
         </div>
         {depositOpen && (

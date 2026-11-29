@@ -1,5 +1,6 @@
 "use client";
 
+import NextLink from "next/link";
 import { forwardRef, useEffect, useState } from "react";
 
 import { Button, Link } from "react-aria-components";
@@ -78,10 +79,10 @@ function Line({ line, onRecheck }: { line: StatusLine; onRecheck: () => void }) 
         <>
           {line.text ? " · " : ""}
           {line.link.href.startsWith("/") ? (
-            // a page of this site opens in the same tab
-            <Link className="kb-link kb-tap" href={line.link.href}>
+            // a page of this site opens in the same tab, as an in-app navigation (keeps the wallet connected)
+            <NextLink className="kb-link kb-tap" href={line.link.href}>
               {line.link.label}
-            </Link>
+            </NextLink>
           ) : (
             <Link className="kb-link kb-tap" href={line.link.href} target="_blank" rel="noopener noreferrer">
               {line.link.label}

@@ -161,7 +161,13 @@ export interface DepositInput {
     finishedAt?: number;
   };
   /** Phase 1 after the challenge window: whether payouts can be released now, and with which expired challenges. */
-  release?: { expired: readonly Address[]; blocked: boolean; pending?: number };
+  release?: {
+    expired: readonly Address[];
+    blocked: boolean;
+    pending?: number;
+    /** Unix seconds after which the release goes through (the last answer time of the challenges still open). */
+    releasableAt?: number;
+  };
   /** Wei, the network fee a challenge is expected to cost. */
   challengeFee?: bigint;
   busy?: boolean;
@@ -322,6 +328,11 @@ export interface DepositView {
   full?: boolean;
   /** Copy views without a receipt: the text the copy button copies. */
   copy?: string;
+  /**
+   * The one line that replaces the view's own lines under a success line (two lines in all, so the card keeps its
+   * height): it says on its own what the view's two lines say.
+   */
+  afterSuccess?: StatusLine;
 }
 
 /** The first line of the organiser's own card on the guest page: what the event's step asks of them now. */
@@ -382,12 +393,12 @@ function organiserLine(input: DepositInput): string {
   }
   if (now < input.eventEnd) return "You organise this event. Guests deposit here.";
   if (input.heldAtEnd === false && !input.stakerCount)
-    return "The event ended with no deposits: there is nothing to confirm.";
+    return "No guest had a deposit when the event ended, so there is nothing to confirm.";
   if (input.claimDeadline !== undefined && now > input.claimDeadline)
     return nobodyLeft
       ? `Attendance was not confirmed in time. ${none}`
       : "Attendance was not confirmed in time. Guests can withdraw their full deposits.";
-  if (!input.stakerCount) return "The event ended with no deposits: there is nothing to confirm.";
+  if (!input.stakerCount) return "No guest had a deposit when the event ended, so there is nothing to confirm.";
   return (input.attendeeCount ?? 0) > 0
     ? "Deposits are closed. Close the list on the organiser page."
     : "Deposits are closed. Confirm who came on the organiser page.";
@@ -494,8 +505,8 @@ export function depositState(input: DepositInput): DepositView {
     ? { text, tone: "pri", link: { label: "Transaction", href } }
     : { text: `${text} Transaction ${ms.hash.slice(0, 6)}…${ms.hash.slice(-4)}.`, tone: "pri" };
   // the line that explains the amount stays; the state's generic line gives way
-  const kept = view.lines.find((l) => l.keep);
-  return { ...view, lines: kept ? [line, kept] : [line, ...view.lines].slice(0, 2) };
+  const kept = view.afterSuccess ?? view.lines.find((l) => l.keep);
+  return { ...view, afterSuccess: undefined, lines: kept ? [line, kept] : [line, ...view.lines].slice(0, 2) };
 }
 
 function depositViewInner(input: DepositInput): DepositView {
@@ -505,6 +516,12 @@ function depositViewInner(input: DepositInput): DepositView {
   const fmt = (units: bigint) => unitsText(units, asset.decimals);
   const timeText = input.timeText ?? input.dayText;
   const recheck = { label: "Check again", id: "recheck" as const };
+  // after the challenge window: late challenges still inside their answer time hold the release until then
+  const r = input.release;
+  const waitingLine =
+    r?.blocked && r.releasableAt
+      ? `Payouts can start by ${timeText(r.releasableAt)}.`
+      : "Challenges have closed. Payouts come next.";
   const isDepositRecord = (r: DepositInput["sent"]) =>
     r?.data === DEPOSIT_DATA && r.value === (isToken ? "0" : amount.toString());
   const sent =
@@ -703,6 +720,11 @@ function depositViewInner(input: DepositInput): DepositView {
       status: false,
     };
 
+  // the open Kleros cases that can still raise an attendee's share: a final "came" ruling sends its held share to
+  // that guest instead
+  const heldOpen = input.openCases ?? 0;
+  const rising = Math.max(0, heldOpen - Math.min(guest?.cameRuled ?? 0, heldOpen));
+
   // money waiting for this wallet: a payout, a refund, or challenge money back
   if (guest && (guest.claimable > 0n || guest.claimableEth > 0n)) {
     const eth = guest.claimable === 0n;
@@ -741,6 +763,9 @@ function depositViewInner(input: DepositInput): DepositView {
         // the contract's split after the release: the share grows by share / (attendees + cases still open)
         const share = guest.sharePaid + guest.claimable;
         const rise = share / BigInt(ways);
+        const riseText = `${owed(value + rise, unit)} ${unit ?? sym}`;
+        // just after a settle, this is a second case: say so, with what settling it brings
+        const another = input.moneySend?.status === "success" && input.moneySend.action === "settle";
         return switchOr({
           key: "resolve",
           label: "Ready to claim",
@@ -748,8 +773,12 @@ function depositViewInner(input: DepositInput): DepositView {
           unit,
           lines: [
             { text: "Kleros has ruled on a case. Settle it first.", tone: "pri" },
-            { text: `Your payout then rises to ${owed(value + rise, unit)} ${unit ?? sym}.` },
+            { text: `Your payout then rises to ${riseText}.` },
           ],
+          afterSuccess: {
+            text: `Settle ${another ? "another" : "a ruled"} case to get ${riseText}.`,
+            tone: "pri",
+          },
           action: "settle",
           button: "Settle the ruling",
           disabled: input.busy,
@@ -796,7 +825,20 @@ function depositViewInner(input: DepositInput): DepositView {
                 },
                 ...both,
               ]
-            : [{ text: "Thanks for coming. Here is your payout." }, ...both],
+            : rising > 0
+              ? // a share still held for a Kleros case can still raise the payout: claiming now needs a second claim
+                [
+                  ...(both.length ? [] : [{ text: "Thanks for coming. Here is your payout." }]),
+                  {
+                    text:
+                      rising === 1
+                        ? "A Kleros case may still raise this."
+                        : `${rising} Kleros cases may still raise this.`,
+                    keep: true as const,
+                  },
+                  ...both,
+                ]
+              : [{ text: "Thanks for coming. Here is your payout." }, ...both],
         unit,
       );
     }
@@ -829,8 +871,6 @@ function depositViewInner(input: DepositInput): DepositView {
   // a Kleros case still holds a share: unless Kleros rules that guest came, part of it comes to the attendees
   // a case Kleros has ruled on still holds its share until someone settles it: anyone can, so the attendee can too
   const ruledOther = guest?.ruledCase;
-  // the open cases that can still raise the share: a final "came" ruling sends its held share to that guest
-  const rising = Math.max(0, openCases - Math.min(guest?.cameRuled ?? 0, openCases));
   if (guest && input.phase === 2 && guest.attended && openCases > 0 && ruledOther) {
     const error = errorFor("settle");
     return switchOr({
@@ -1080,7 +1120,7 @@ function depositViewInner(input: DepositInput): DepositView {
         return readOnly(
           "on-list",
           "On the attendance list",
-          [{ text: "You are on the list.", tone: "pri" }, { text: "Challenges have closed. Payouts come next." }],
+          [{ text: "You are on the list.", tone: "pri" }, { text: waitingLine }],
           amount,
           undefined,
           "Waiting for payouts",
@@ -1461,7 +1501,7 @@ function depositViewInner(input: DepositInput): DepositView {
         ? "The event was cancelled."
         : input.phase === 1
           ? input.challengeEndsAt && input.chainNow > input.challengeEndsAt
-            ? "Challenges have closed. Payouts come next."
+            ? waitingLine
             : "Challenges are open for guests left off."
           : input.phase === 2
             ? "Payouts have been released."
@@ -1599,13 +1639,35 @@ function depositViewInner(input: DepositInput): DepositView {
       TooLate: ["Deposits have just closed.", "Deposits closed"],
       AlreadyStaker: ["This wallet has already deposited.", "Already deposited"],
     };
+    // a token the contract can never take: a fee on each transfer (WrongAmount), or a transfer refused although
+    // the wallet holds and allows enough (TransferFailed); the guest can only tell the organiser
+    const enough =
+      input.tokenBalance !== undefined &&
+      input.tokenBalance >= amount &&
+      input.allowance !== undefined &&
+      input.allowance >= amount;
+    if (isToken) {
+      final.WrongAmount = ["This token keeps a fee on each transfer.", "Cannot deposit"];
+      if (enough) final.TransferFailed = ["This event's token refused the transfer.", "Cannot deposit"];
+    }
     const hit = name ? final[name] : undefined;
+    const tokenUnsure = isToken && name === "TransferFailed" && !hit;
     return {
       key: "failed",
       label: "Not sent",
       lines: [
-        { text: hit ? hit[0] : "This deposit would fail.", tone: "err" },
-        { text: `Your ${amt} ${sym} stayed in your wallet.` },
+        {
+          text: hit ? hit[0] : tokenUnsure ? "The token refused the transfer." : "This deposit would fail.",
+          tone: "err",
+        },
+        {
+          text:
+            isToken && hit && (name === "WrongAmount" || name === "TransferFailed")
+              ? "Deposits cannot work. Tell the organiser."
+              : tokenUnsure
+                ? "Check your token balance and approval."
+                : `Your ${amt} ${sym} stayed in your wallet.`,
+        },
       ],
       shake: true,
       ...deposit,
@@ -1643,8 +1705,20 @@ function depositViewInner(input: DepositInput): DepositView {
         return replaced(send.hash);
       case "reverted":
         return failed(true);
-      case "refused":
-        return refused("errorName" in send ? send.errorName : undefined);
+      case "refused": {
+        const name = "errorName" in send ? send.errorName : undefined;
+        // a token transfer refused for this wallet's own balance or allowance: those views below say what to do
+        if (
+          isToken &&
+          name === "TransferFailed" &&
+          ((input.tokenBalance !== undefined && input.tokenBalance < amount) ||
+            (input.allowance !== undefined && input.allowance < amount))
+        ) {
+          notice = { text: "The token refused the transfer.", tone: "err" };
+          break;
+        }
+        return refused(name);
+      }
       case "unconfirmed":
         // once the record for this hash has settled, it decides (dropped, replaced or failed) below
         if (send.hash && sent?.hash === send.hash && sent.outcome !== "pending") break;

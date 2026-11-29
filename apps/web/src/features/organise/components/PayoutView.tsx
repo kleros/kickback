@@ -71,13 +71,15 @@ export function PayoutScreen() {
   const expired = data.challenges.filter((c) => c.state === 1 && now > c.matchEndsAt).map((c) => c.wallet);
   const stillOpen = data.challenges.filter((c) => c.state === 1 && now <= c.matchEndsAt);
   const disputed = data.challenges.filter((c) => c.state === 2);
+  // the last answer time of the challenges still open: the release goes through after it (as the Overview says)
+  const lastAnswer = stillOpen.length ? Math.max(...stillOpen.map((c) => c.matchEndsAt)) : 0;
   const releaseReason =
     info.phase !== 1
       ? null
       : now <= info.challengeEndsAt
         ? `The challenge window closes ${when(info.challengeEndsAt)}.`
         : stillOpen.length
-          ? `${stillOpen.length} ${stillOpen.length === 1 ? "challenge is" : "challenges are"} ${event.isOwner ? "still waiting for your answer." : "still waiting for the organiser's answer."}`
+          ? `${stillOpen.length} ${stillOpen.length === 1 ? "challenge is" : "challenges are"} ${event.isOwner ? "still waiting for your answer" : "still waiting for the organiser's answer"}. Payouts can be released after ${when(lastAnswer)}${event.isOwner ? `, or as soon as you have sent ${stillOpen.length === 1 ? "it" : "them"} to Kleros` : ""}.`
           : null;
   // releasing first accepts every unanswered challenge whose answer window is over
   const attendeesAfter = info.attendeeCount + (info.phase === 1 ? expired.length : 0);
@@ -754,8 +756,10 @@ export function PayoutScreen() {
                   : info.openCases > 1
                     ? " A share is held for each Kleros case until it is decided or settled."
                     : ""}
-                {ruledCount > 0 ? " Settle ruled cases first so their result counts in the split." : ""} Anyone can
-                release payouts once the challenge window is over.
+                {ruledCount > 0 ? " Settle ruled cases first so their result counts in the split." : ""}
+                {now > info.challengeEndsAt && stillOpen.length > 0
+                  ? " Anyone can release payouts once every challenge has been answered or its answer time has passed."
+                  : " Anyone can release payouts once the challenge window is over."}
               </p>
               <div className="og-actions">
                 <GradientButton isDisabled={!!releaseReason || !canActAsAnyone} onPress={() => setConfirm("release")}>

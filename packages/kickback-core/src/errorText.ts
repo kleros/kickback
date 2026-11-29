@@ -95,6 +95,17 @@ export const KICKBACK_ERROR_TEXT: Record<string, (args: readonly unknown[]) => s
   NotAnImplementation: () => "That address is not a Proof of Presence event implementation.",
 };
 
+/** What `errorText` knows about the call: `tokenDeposit` for deposit() on an event that takes a token. */
+export interface ErrorTextOptions {
+  tokenDeposit?: boolean;
+}
+
+/** A token deposit's refusals: the contract's checks on the token transfer itself. */
+const TOKEN_DEPOSIT_TEXT: Record<string, string> = {
+  WrongAmount: "The token delivered less than the deposit (it keeps a fee on transfers). Nothing was sent.",
+  TransferFailed: "The token refused the transfer. Check your token balance and approval. Nothing was sent.",
+};
+
 const PRESENCE_ERRORS_ABI: Abi = [...presenceEventAbi, ...presenceFactoryAbi].filter((x) => x.type === "error");
 
 type Decoded = { errorName: string; args: readonly unknown[] };
@@ -159,7 +170,7 @@ export function revertName(error: unknown, abi: Abi = PRESENCE_ERRORS_ABI): stri
  * (decoded with `abi`), a Kleros reason string, a wallet rejection, a rate limit, insufficient funds
  * or a timeout; otherwise the error's own message.
  */
-export function errorText(error: unknown, abi: Abi = PRESENCE_ERRORS_ABI): string {
+export function errorText(error: unknown, abi: Abi = PRESENCE_ERRORS_ABI, opts: ErrorTextOptions = {}): string {
   const objs = chain(error);
   const codes = objs.map((o) => o.code);
   const texts = (keys: string[]) =>
@@ -181,6 +192,9 @@ export function errorText(error: unknown, abi: Abi = PRESENCE_ERRORS_ABI): strin
 
   const decoded = decodeRevert(error, abi);
   if (decoded && decoded.errorName !== "Error" && decoded.errorName !== "Panic") {
+    // a token deposit: the amounts are the token's, never ETH, and the transfer is the guest's own
+    const tokenText = opts.tokenDeposit ? TOKEN_DEPOSIT_TEXT[decoded.errorName] : undefined;
+    if (tokenText) return tokenText;
     const text = KICKBACK_ERROR_TEXT[decoded.errorName];
     return text ? text(decoded.args) : "The contract refused this transaction. Nothing was sent.";
   }

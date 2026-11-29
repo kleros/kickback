@@ -68,4 +68,17 @@ describe("guestStatus", () => {
     expect(guestStatus(row(0), 1, false).text).toBe("Not on the list (Kleros did not rule either way)");
     expect(guestStatus(row(2), 2, false).text).toBe("Did not come (challenge lost at Kleros) · deposit shared");
   });
+
+  it("a guest Kleros refused to rule on is off the list, never 'did not come'", () => {
+    const row = (ruling: number): GuestRow => ({
+      wallet: W,
+      status: 1,
+      attended: false,
+      challenge: challenge({ state: 3, ruling }),
+    });
+    expect(guestStatus(row(0), 2, false).text).toBe(
+      "Not on the list (Kleros did not rule either way) · deposit shared",
+    );
+    expect(guestStatus(row(2), 2, false).text).toBe("Did not come (challenge lost at Kleros) · deposit shared");
+  });
 });

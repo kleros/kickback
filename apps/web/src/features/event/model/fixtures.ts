@@ -46,6 +46,11 @@ export const GALLERY_STATES = [
   "execute",
   "settle-first",
   "ruled-came",
+  "settled-another",
+  "claim-rising",
+  "on-list-late",
+  "token-fee",
+  "token-unsure",
 ] as const;
 
 export type GalleryState = (typeof GALLERY_STATES)[number];
@@ -304,6 +309,38 @@ export function galleryInput(state: GalleryState): DepositInput {
       };
     case "replaced":
       return { ...b, send: { account: WALLET, status: "error", errorKind: "replaced", hash: TX } };
+    case "settled-another": {
+      const s = galleryInput("settle-first");
+      return {
+        ...s,
+        moneySend: { account: WALLET, action: "settle", status: "success", hash: TX, finishedAt: NOW_MS },
+      };
+    }
+    case "claim-rising":
+      return { ...b, phase: 2, openCases: 2, guest: guest({ attended: true, claimable: 12500000000000000n }) };
+    case "on-list-late":
+      return {
+        ...listed,
+        challengeEndsAt: b.chainNow! - 60,
+        timeText: () => "Tue 1 Dec, 09:27 GMT",
+        release: { expired: [], blocked: true, pending: 2, releasableAt: b.chainNow! + 80_000 },
+        guest: guest({ attended: true }),
+      };
+    case "token-fee":
+    case "token-unsure":
+      return {
+        ...b,
+        amount: 25_000_000n,
+        asset: { symbol: "USDC", decimals: 6, token: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
+        tokenBalance: state === "token-fee" ? 140_000_000n : undefined,
+        allowance: 25_000_000n,
+        send: {
+          account: WALLET,
+          status: "error",
+          errorKind: "refused",
+          errorName: state === "token-fee" ? "WrongAmount" : "TransferFailed",
+        },
+      };
     case "refunded":
       return {
         ...b,

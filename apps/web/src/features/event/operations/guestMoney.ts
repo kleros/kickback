@@ -158,13 +158,16 @@ export async function readRelease(client: PublicClient, contract: Address) {
     challengers.map((s) => client.readContract({ ...c, functionName: "challenges", args: [s] })),
   );
   const waiting = challengers.map((wallet, i) => ({ wallet, ...challengeOf(raw[i]!) })).filter((ch) => ch.state === 1);
+  const open = waiting.filter((ch) => now <= ch.matchEndsAt);
   return {
     // an unanswered challenge past its answer time is accepted by the release itself
     expired: waiting.filter((ch) => now > ch.matchEndsAt).map((ch) => ch.wallet),
     // one still inside its answer time makes releasePayouts revert
-    blocked: waiting.some((ch) => now <= ch.matchEndsAt),
+    blocked: open.length > 0,
     /** How many are still inside their answer time. */
-    pending: waiting.filter((ch) => now <= ch.matchEndsAt).length,
+    pending: open.length,
+    /** Unix seconds after which the release goes through: the last answer time of those still open. */
+    releasableAt: open.length ? Math.max(...open.map((ch) => Number(ch.matchEndsAt))) : undefined,
   };
 }
 

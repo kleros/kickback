@@ -277,7 +277,7 @@ export function AttendanceScreen() {
                   : "With Kleros: a share is held"
                 : challenge?.state === 3
                   ? challenge.ruling === 0
-                    ? "Did not come (Kleros did not rule either way)"
+                    ? "Not on the list (Kleros did not rule either way)"
                     : "Did not come (challenge lost at Kleros)"
                   : "Did not come";
             return (

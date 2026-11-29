@@ -57,6 +57,11 @@ export function OverviewScreen({ court }: { court: string }) {
   const info = data.event;
   // a late challenge can still be inside its answer time after the window: releasePayouts waits for it
   const now = event.now ?? data.now;
+  // after the end, cancelling on Luma does nothing: the guests are told there instead (as the cancel flow says)
+  const lumaAfterCancel =
+    now < info.eventEnd
+      ? LUMA_AFTER_CANCEL
+      : " If you have not yet, tell your guests on Luma that the event was cancelled.";
   // open: a challenge that can still be answered, or a case with Kleros (one whose answer time ran out is decided)
   const open = data.challenges.filter((c) => (c.state === 1 && now <= c.matchEndsAt) || c.state === 2).length;
   // not answered in time: added to the list when payouts are released (the Payout tab's own rule)
@@ -169,13 +174,13 @@ export function OverviewScreen({ court }: { court: string }) {
     ? owed > 0
       ? {
           title: NEXT_STEP[phase].title,
-          detail: `${lead}${owed === 1 ? "1 guest has" : `${owed} guests have`} not withdrawn their deposit yet. They can withdraw it on the guest page, or you can send ${owed === 1 ? "the refund" : "the refunds"} on the Payout tab.${phase === "Cancelled" ? LUMA_AFTER_CANCEL : ""}`,
+          detail: `${lead}${owed === 1 ? "1 guest has" : `${owed} guests have`} not withdrawn their deposit yet. They can withdraw it on the guest page, or you can send ${owed === 1 ? "the refund" : "the refunds"} on the Payout tab.${phase === "Cancelled" ? lumaAfterCancel : ""}`,
           tab: "payout",
           action: "Open Payout",
         }
       : {
           title: NEXT_STEP[phase].title,
-          detail: `${lead}${deposited > 0 ? "Every guest's deposit has been returned." : "No guest had deposited, so there is nothing to return."}${phase === "Cancelled" ? LUMA_AFTER_CANCEL : ""}`,
+          detail: `${lead}${deposited > 0 ? "Every guest's deposit has been returned." : "No guest had deposited, so there is nothing to return."}${phase === "Cancelled" ? lumaAfterCancel : ""}`,
           tab: null,
           action: null,
           done: true,
@@ -435,7 +440,13 @@ export function OverviewScreen({ court }: { court: string }) {
             { label: "Starts", value: when(info.eventStart) },
             // a cancelled event has no deadline left to meet: it shows its cancellation instead
             {
-              label: cancelled ? "Ends" : now >= info.eventEnd ? "Ended · deposits closed" : "Ends · deposits close",
+              label: cancelled
+                ? now >= info.eventEnd
+                  ? "Ended"
+                  : "Ends"
+                : now >= info.eventEnd
+                  ? "Ended · deposits closed"
+                  : "Ends · deposits close",
               value: when(info.eventEnd),
             },
             cancelled

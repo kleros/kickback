@@ -341,7 +341,7 @@ describe("depositState: round 2 fixes", () => {
       "Deposits are closed. Close the list on the organiser page.",
     );
     expect(line({ chainNow: end + 60, stakerCount: 0 })).toBe(
-      "The event ended with no deposits: there is nothing to confirm.",
+      "No guest had a deposit when the event ended, so there is nothing to confirm.",
     );
     expect(line({ chainNow: end + 8 * 86_400 })).toBe(
       "Attendance was not confirmed in time. Guests can withdraw their full deposits.",
@@ -601,7 +601,7 @@ describe("depositState, round 7 fixes", () => {
       chainNow: end + 8 * 86_400,
       heldAtEnd: false,
     });
-    expect(view.lines[0]?.text).toBe("The event ended with no deposits: there is nothing to confirm.");
+    expect(view.lines[0]?.text).toBe("No guest had a deposit when the event ended, so there is nothing to confirm.");
   });
 
   it("says why Deposit is locked while this wallet's other send confirms", () => {
@@ -845,4 +845,139 @@ describe("depositState: round 9 fixes", () => {
     expect(view.action).not.toBe("copy");
     expect(view.label).toBe("Turned away");
   });
+});
+
+describe("depositState: round 10 fixes", () => {
+  const HASH10 = `0x${"cd".repeat(32)}` as const;
+  const OTHER = "0x00000000000000000000000000000000000000ee" as const;
+  const texts = (v: ReturnType<typeof depositState>) => v.lines.map((l) => l.text);
+
+  it("after one settle, a second ruled case says so, with the rise kept on the card", () => {
+    const s = galleryInput("settle-first");
+    const settled = depositState({
+      ...s,
+      moneySend: {
+        account: s.wallet.address,
+        action: "settle",
+        status: "success",
+        hash: HASH10,
+        finishedAt: s.wallNow,
+      },
+    });
+    expect(settled.action).toBe("settle");
+    expect(texts(settled)).toEqual(["Kleros case settled.", "Settle another case to get ≈0.016667 ETH."]);
+    const released = depositState({
+      ...s,
+      moneySend: {
+        account: s.wallet.address,
+        action: "release",
+        status: "success",
+        hash: HASH10,
+        finishedAt: s.wallNow,
+      },
+    });
+    expect(texts(released)).toEqual(["Payouts released.", "Settle a ruled case to get ≈0.016667 ETH."]);
+    // without a success line, the two usual lines
+    expect(texts(depositState(s))).toEqual([
+      "Kleros has ruled on a case. Settle it first.",
+      "Your payout then rises to ≈0.016667 ETH.",
+    ]);
+  });
+
+  it("a claim while Kleros cases still hold shares says the payout can still rise", () => {
+    const c = galleryInput("claim");
+    const two = depositState({ ...c, openCases: 2, guest: { ...c.guest!, cameRuled: 0 } });
+    expect(two.action).toBe("claim");
+    expect(texts(two)).toEqual(["Thanks for coming. Here is your payout.", "2 Kleros cases may still raise this."]);
+    const one = depositState({ ...c, openCases: 1 });
+    expect(texts(one)[1]).toBe("A Kleros case may still raise this.");
+    const came = depositState({ ...c, openCases: 2, guest: { ...c.guest!, cameRuled: 2 } });
+    expect(texts(came)).toEqual(["Thanks for coming. Here is your payout."]);
+    // the line stays under a release's success line
+    const after = depositState({
+      ...c,
+      openCases: 2,
+      moneySend: {
+        account: c.wallet.address,
+        action: "release",
+        status: "success",
+        hash: HASH10,
+        finishedAt: c.wallNow,
+      },
+    });
+    expect(texts(after)).toEqual(["Payouts released.", "2 Kleros cases may still raise this."]);
+  });
+
+  it("late challenges after the window: the on-list card and the closed card say until when", () => {
+    const o = galleryInput("on-list");
+    const late = {
+      ...o,
+      challengeEndsAt: o.chainNow! - 60,
+      timeText: () => "Tue 1 Dec, 09:27 GMT",
+      release: { expired: [], blocked: true, pending: 2, releasableAt: o.chainNow! + 80_000 },
+    };
+    expect(texts(depositState(late))).toEqual(["You are on the list.", "Payouts can start by Tue 1 Dec, 09:27 GMT."]);
+    const one = depositState({ ...late, release: { ...late.release, pending: 1 } });
+    expect(texts(one)[1]).toBe("Payouts can start by Tue 1 Dec, 09:27 GMT.");
+    // unknown: the plain line
+    expect(texts(depositState({ ...late, release: undefined }))[1]).toBe("Challenges have closed. Payouts come next.");
+    // a visitor without a wallet
+    const visitor = depositState({
+      ...late,
+      wallet: { ...late.wallet, status: "disconnected", address: undefined, chainId: undefined },
+    });
+    expect(texts(visitor)[0]).toBe("Payouts can start by Tue 1 Dec, 09:27 GMT.");
+  });
+
+  describe("a token the contract cannot take", () => {
+    const b = baseInput();
+    const token = {
+      ...b,
+      asset: { symbol: "FEE", decimals: 18, token: "0x00000000000000000000000000000000000000fe" as const },
+      amount: 25n * 10n ** 18n,
+      tokenBalance: 100n * 10n ** 18n,
+      allowance: 25n * 10n ** 18n,
+    };
+    const refused = (errorName: string, over: Partial<DepositInput> = {}) =>
+      depositState({
+        ...token,
+        send: { account: FIXTURE.wallet, status: "error", errorKind: "refused", errorName },
+        ...over,
+      });
+    it("a fee on transfers is final", () => {
+      const view = refused("WrongAmount");
+      expect(texts(view)).toEqual([
+        "This token keeps a fee on each transfer.",
+        "Deposits cannot work. Tell the organiser.",
+      ]);
+      expect(view.button).toBe("Cannot deposit");
+      expect(view.disabled).toBe(true);
+      expect(view.foot).toBeNull();
+    });
+    it("a refused transfer with enough balance and allowance is final", () => {
+      const view = refused("TransferFailed");
+      expect(texts(view)[0]).toBe("This event's token refused the transfer.");
+      expect(view.button).toBe("Cannot deposit");
+      expect(view.disabled).toBe(true);
+    });
+    it("a refused transfer with too little allowance offers the approval again", () => {
+      const view = refused("TransferFailed", { allowance: 0n });
+      expect(view.action).toBe("approve");
+      expect(view.button).toBe("Allow 25 FEE");
+      expect(texts(view)[0]).toBe("The token refused the transfer.");
+    });
+    it("a refused transfer with unknown balances can be tried again", () => {
+      const view = refused("TransferFailed", { allowance: undefined });
+      expect(texts(view)).toEqual(["The token refused the transfer.", "Check your token balance and approval."]);
+      expect(view.button).toBe("Try again");
+    });
+  });
+
+  it("the organiser's card after an end with every guest turned away", () => {
+    const b = galleryInput("organiser");
+    const view = depositState({ ...b, chainNow: b.eventEnd + 60, heldAtEnd: false, stakerCount: 0 });
+    expect(texts(view)[0]).toBe("No guest had a deposit when the event ended, so there is nothing to confirm.");
+  });
+
+  void OTHER;
 });

@@ -31,6 +31,7 @@ import {
   type RecordCsvRow,
   type WalletRecord,
 } from "../model/record";
+import { gate } from "../model/shared";
 import { assetText, shortHex } from "../model/view";
 import type { GuestRow, OrganiserState } from "../operations/read";
 import { tx } from "../operations/tx";
@@ -185,12 +186,16 @@ export function GuestsScreen() {
   const live = info.phase === 0 && now >= info.eventStart && now < info.eventEnd;
   // deposits closed at the end; a posted list or a payout means the end has passed (the contract's own rule)
   const ended = info.phase !== 0 || now >= info.eventEnd;
+  // a guest held a deposit when the event ended (kept, or refunded after a cancel or a missed deadline): with none,
+  // there was nothing to confirm, so no deadline was missed (as phaseOf has it)
+  const heldAtEnd = guests.some((g) => g.status === 1 || g.status === 3);
   const closed =
     info.phase === 3
       ? ("cancelled" as const)
-      : info.phase === 0 && now > info.claimDeadline
+      : info.phase === 0 && now > info.claimDeadline && heldAtEnd
         ? ("missed" as const)
         : undefined;
+  const nothingHeld = info.phase === 0 && now >= info.eventEnd && !heldAtEnd;
   const chosen = guests.filter((g) => ticked.has(g.wallet.toLowerCase()) && g.status === 1);
   // one refund per wallet: a large selection is sent in batches, like the attendance list and the payouts
   const first = chosen.slice(0, BATCH_SIZE);
@@ -245,7 +250,9 @@ export function GuestsScreen() {
     const txAt = (e: { tx: string; block: bigint }) => `${timeAt(e.block)}: ${txUrl(e.tx)}`;
     const guests = d.guests;
     const now = Math.max(d.now, event.now ?? 0);
-    const closed = info.phase === 3 || (info.phase === 0 && now > info.claimDeadline);
+    const heldAtEnd = guests.some((g) => g.status === 1 || g.status === 3);
+    const missed = info.phase === 0 && now > info.claimDeadline && heldAtEnd;
+    const closed = info.phase === 3 || missed;
     const refusedSet = new Set(d.refused.map((w) => w.toLowerCase()));
     const recOf = (wallet: string) => r.wallets.get(wallet.toLowerCase());
     const statusOfRow = (g: GuestRow) =>
@@ -460,15 +467,30 @@ export function GuestsScreen() {
       tx: txUrl(a.tx),
       block: a.block,
     });
-    type Step = { label: string; detail?: string; tx: string; block?: bigint };
+    type Step = { label: string; detail?: string; tx: string; block?: bigint; wallet?: string };
+    // the file names the event it records: its contract (with its explorer link), name, deposit and dates
+    const eventLink = explorer ? `${explorer}/address/${getAddress(info.contract)}` : getAddress(info.contract);
+    const eventDetailText = [
+      info.eventName || undefined,
+      `deposit ${exact(info.depositAmount)}`,
+      `${recordTime(Number(info.eventStart))} to ${recordTime(Number(info.eventEnd))}`,
+      `confirm attendance by ${recordTime(Number(info.claimDeadline))}`,
+      handed && r.firstOrganiser ? `for the organiser ${getAddress(r.firstOrganiser)}` : undefined,
+    ]
+      .filter(Boolean)
+      .join("; ");
+    const eventDetail = eventDetailText.charAt(0).toUpperCase() + eventDetailText.slice(1);
     const steps = (
       [
-        r?.created && {
-          label: "Event created",
-          ...(handed && r.firstOrganiser ? { detail: `For the organiser ${getAddress(r.firstOrganiser)}` } : {}),
-          tx: txUrl(r.created.tx),
-          block: r.created.block,
-        },
+        r?.created
+          ? {
+              label: "Event created",
+              wallet: eventLink,
+              detail: eventDetail,
+              tx: txUrl(r.created.tx),
+              block: r.created.block,
+            }
+          : { label: "Event", wallet: eventLink, detail: eventDetail, tx: "" },
         ...r.handovers.map((h) => ({
           label: "Organiser changed",
           detail: `From ${getAddress(h.from)} to ${getAddress(h.to)}`,
@@ -549,15 +571,15 @@ export function GuestsScreen() {
         const y = b.step.block ?? 0n;
         return x < y ? -1 : x > y ? 1 : a.i - b.i;
       })
-      .map(({ step: { label, detail, tx, block } }) => ({
+      .map(({ step: { label, detail, tx, block, wallet } }) => ({
         label,
+        ...(wallet !== undefined ? { wallet } : {}),
         ...(detail !== undefined ? { detail } : {}),
         tx,
         ...(block !== undefined && tx ? { time: timeAt(block) } : {}),
       }));
     // a missed deadline emits no event on chain: the record says so itself, so its refunds are explained. Nothing
     // on chain can follow it in phase 0 (saving, closing and cancelling are refused after it), so it comes last.
-    const missed = info.phase === 0 && now > info.claimDeadline;
     const allSteps = missed
       ? [
           ...steps,
@@ -679,21 +701,25 @@ export function GuestsScreen() {
               ? `${lead}Until the event starts, you can turn anyone away: they get their ${assetText(info.depositAmount, info)} back in full and cannot deposit again.`
               : live
                 ? `${lead}Guests can only be turned away before the event starts, so let in every walk-in who has deposited.`
-                : closed === "cancelled"
+                : nothingHeld
                   ? guests.length === 0
-                    ? "The event was cancelled before anyone deposited."
-                    : info.stakerCount > 0
-                      ? `${lead}The event was cancelled, so every guest who still has a deposit can withdraw it in full on the guest page.`
-                      : `${lead}The event was cancelled and every deposit has been returned.`
-                  : closed === "missed"
+                    ? "Nobody deposited before the event ended."
+                    : `${lead}No guest had a deposit when the event ended, so there was nothing to confirm.`
+                  : closed === "cancelled"
                     ? guests.length === 0
-                      ? "Nobody deposited before the event ended."
+                      ? "The event was cancelled before anyone deposited."
                       : info.stakerCount > 0
-                        ? `${lead}Attendance was not confirmed in time, so every guest who still has a deposit can withdraw it in full on the guest page.`
-                        : `${lead}Attendance was not confirmed in time, and every deposit has been returned.`
-                    : guests.length === 0
-                      ? "Nobody deposited before the event ended."
-                      : `${lead}Guests could only be turned away before the event started.`}
+                        ? `${lead}The event was cancelled, so every guest who still has a deposit can withdraw it in full on the guest page.`
+                        : `${lead}The event was cancelled and every deposit has been returned.`
+                    : closed === "missed"
+                      ? guests.length === 0
+                        ? "Nobody deposited before the event ended."
+                        : info.stakerCount > 0
+                          ? `${lead}Attendance was not confirmed in time, so every guest who still has a deposit can withdraw it in full on the guest page.`
+                          : `${lead}Attendance was not confirmed in time, and every deposit has been returned.`
+                      : guests.length === 0
+                        ? "Nobody deposited before the event ended."
+                        : `${lead}Guests could only be turned away before the event started.`}
           </p>
         </div>
         {guests.length > 0 && event.isOwner && !guests.some((g) => luma.nameOf(g.wallet)) && (
@@ -714,15 +740,19 @@ export function GuestsScreen() {
               : record.isError
                 ? "The transactions could not be read. Reload to try again."
                 : record.data
-                  ? guests.length > 0
-                    ? info.phase === 2
-                      ? "Every guest with their deposit, refund, challenge and payout transactions."
+                  ? nothingHeld
+                    ? guests.length > 0
+                      ? "Every guest with their deposit and refund transactions."
+                      : "The event's transactions."
+                    : guests.length > 0
+                      ? info.phase === 2
+                        ? "Every guest with their deposit, refund, challenge and payout transactions."
+                        : closed
+                          ? "Every guest with their transactions so far. Each refund is added as it happens."
+                          : "Every guest with their transactions so far. Payouts are added once they are released."
                       : closed
-                        ? "Every guest with their transactions so far. Each refund is added as it happens."
-                        : "Every guest with their transactions so far. Payouts are added once they are released."
-                    : closed
-                      ? "The event's transactions so far."
-                      : "The event's transactions so far. Each guest's deposit, refund and payout transactions are added as they happen."
+                        ? "The event's transactions so far."
+                        : "The event's transactions so far. Each guest's deposit, refund and payout transactions are added as they happen."
                   : "Reading the transactions…"}
           </span>
         </div>
@@ -862,9 +892,17 @@ export function GuestsScreen() {
         <Messages event={event} />
       </section>
 
-      {confirm && open && (
+      {confirm && (
         <ConfirmDialog
           isOpen
+          // the event can start while the dialog is open: it stays, locked, and says nothing was sent
+          gate={gate(
+            open
+              ? null
+              : now < info.eventStart
+                ? "The event is about to start, so guests can no longer be turned away. Nothing was sent."
+                : "The event has started, so guests can no longer be turned away. Nothing was sent.",
+          )}
           title={first.length === 1 ? "Turn a guest away" : `Turn ${first.length} guests away`}
           intro={`${first.length === 1 ? "They get" : "Each guest gets"} ${assetText(info.depositAmount, info)} back now and cannot deposit for this event again.${
             batched

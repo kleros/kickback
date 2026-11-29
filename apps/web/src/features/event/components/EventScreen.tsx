@@ -111,6 +111,7 @@ function LoadedEvent({ event, from }: { event: KickbackEvent; from?: string }) {
         challengeCount={event.challengeCount}
         casesSent={event.casesSent}
         releasedAt={releasedAt}
+        heldAtEnd={event.heldAtEnd}
         onDeposit={backToCard}
         // a token's first step is the allowance: the closing button says what the card's button does
         ctaLabel={
