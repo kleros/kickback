@@ -44,6 +44,8 @@ export const GALLERY_STATES = [
   "ruled",
   "organiser",
   "execute",
+  "settle-first",
+  "ruled-came",
 ] as const;
 
 export type GalleryState = (typeof GALLERY_STATES)[number];
@@ -140,6 +142,30 @@ export function galleryInput(state: GalleryState): DepositInput {
             isRuled: true,
             ruling: 1,
           },
+        }),
+      };
+    case "settle-first":
+      return {
+        ...b,
+        phase: 2,
+        openCases: 2,
+        attendeeCount: 2,
+        guest: guest({
+          attended: true,
+          claimable: 12500000000000000n,
+          ruledCase: { wallet: "0x00000000000000000000000000000000000000ee", ruling: 2 },
+        }),
+      };
+    case "ruled-came":
+      return {
+        ...b,
+        phase: 2,
+        openCases: 1,
+        guest: guest({
+          attended: true,
+          sharePaid: 12500000000000000n,
+          ruledCase: { wallet: "0x00000000000000000000000000000000000000ee", ruling: 1 },
+          cameRuled: 1,
         }),
       };
     case "organiser":

@@ -22,7 +22,7 @@ import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
 import { settledWhy } from "../model/guestStatus";
 import { forgetCheckin, readCheckin, readTicks, writeCheckin, writeTicks } from "../model/lumaBook";
 import { hasWalletColumn, matchLuma } from "../model/lumaMatch";
-import { projectedShare } from "../model/payout";
+import { projectedShare, risingCases } from "../model/payout";
 import { gate } from "../model/shared";
 import { assetText, shortHex, TYPED_WORDS, when } from "../model/view";
 import { tx } from "../operations/tx";
@@ -220,7 +220,12 @@ export function AttendanceScreen() {
             ...(open > 0 ? [{ label: "With Kleros", value: String(open) }] : []),
             {
               // a lost case's held share is split among the attendees: the share can still rise
-              label: open > 0 ? "Each attendee gets so far" : allPaid ? "Each attendee got" : "Each attendee's share",
+              label:
+                risingCases(open, data.challenges) > 0
+                  ? "Each attendee gets so far"
+                  : allPaid
+                    ? "Each attendee got"
+                    : "Each attendee's share",
               value: assetText(info.payoutShare, info),
             },
           ]}
@@ -413,7 +418,11 @@ export function AttendanceScreen() {
                 ? `The time to add guests ended on ${when(info.challengeEndsAt)}. Guests who challenged can still be added, by a Kleros ruling or when payouts are released. See the Payout tab.`
                 : `The list is final: the time to add guests ended on ${when(info.challengeEndsAt)}. Release payouts on the Payout tab.`
               : `The list is closed. Until ${when(info.challengeEndsAt)}, you can still add guests left off by mistake.`
-            : `Load the Luma export: everyone who checked in is ticked. Review the ticks, then confirm the list by ${when(info.claimDeadline)}. Once it is confirmed, guests cannot be removed, and guests left off have ${spanText(info.challengePeriod)} to challenge.`}
+            : `Load the Luma export: everyone who checked in is ticked. Review the ticks, then confirm the list by ${when(info.claimDeadline)}. Once it is confirmed, guests cannot be removed, and guests left off have ${spanText(info.challengePeriod)} to challenge.${
+                info.attendeeCount > 0
+                  ? ` You have saved ${info.attendeeCount} so far. Saving is not closing: if the list is not closed by ${when(info.claimDeadline)}, every guest, including those saved, can withdraw their full deposit.`
+                  : ""
+              }`}
         </p>
         {(saveTxs.length > 0 || (listed && listClosedTx) || lateTxs.length > 0) && (
           <p className="og-note flex flex-wrap gap-x-4" data-testid="attendance-txs">
@@ -662,7 +671,7 @@ export function AttendanceScreen() {
         <p className="og-note">
           {batched
             ? `Your list has more than ${BATCH_SIZE} guests, so it is saved in batches of ${BATCH_SIZE}, one transaction each. Saved wallets cannot be removed later. When only the last batch is left, “Confirm and close” saves it, closes the list and starts the challenge window.`
-            : "“Save for now” records these wallets on the blockchain: they cannot be removed later, but you can keep adding. “Confirm and close” is final and starts the challenge window. Each is one transaction from your wallet."}
+            : `“Save for now” records these wallets on the blockchain: they cannot be removed later, but you can keep adding until ${when(info.claimDeadline)}, and the list counts only once you close it with “Confirm and close”. “Confirm and close” is final and starts the challenge window. Each is one transaction from your wallet.`}
         </p>
       )}
       {!(listed && toAdd.length === 0) && (
@@ -721,7 +730,7 @@ export function AttendanceScreen() {
                 ? `The first ${first.length} of ${toAdd.length} guests will be ${listed ? "added" : "saved"}. Send the rest next${listed ? "." : ", then close the list."}`
                 : listed
                   ? `These guests will be added to the attendance list. You can add more until ${when(info.challengeEndsAt)}.`
-                  : "These guests will be added to the attendance list. You can keep adding until you close it."
+                  : `These guests will be added to the attendance list. You can keep adding until you close the list. Close it by ${when(info.claimDeadline)}: if it is not closed by then, every guest can withdraw their full deposit and the saved list does not count.`
           }
           words={final ? [TYPED_WORDS.close] : []}
           figures={[

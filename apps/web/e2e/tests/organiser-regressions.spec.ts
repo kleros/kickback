@@ -66,6 +66,10 @@ test("a turn-away still confirming is shown and locked after a reload", async ({
       .click();
     await expect(page.getByTestId("pending")).toHaveText("Turning away 1 guest… Waiting for confirmation.");
     await expect(page.locator(`[data-wallet="${DAVE.toLowerCase()}"]`)).toContainText("Turning away");
+    // the wallet has handed back the hash and the page has recorded it (a fast build shows the line first)
+    await expect
+      .poll(() => page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("kickback:sent-tx:"))))
+      .toBe(true);
     await page.reload();
     await wallet.connect("alice");
     await expect(page.getByTestId("earlier-pending")).toBeVisible({ timeout: 20_000 });

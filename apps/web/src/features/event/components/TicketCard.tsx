@@ -79,11 +79,11 @@ function Line({ line, onRecheck }: { line: StatusLine; onRecheck: () => void }) 
           {line.text ? " · " : ""}
           {line.link.href.startsWith("/") ? (
             // a page of this site opens in the same tab
-            <Link className="kb-link" href={line.link.href}>
+            <Link className="kb-link kb-tap" href={line.link.href}>
               {line.link.label}
             </Link>
           ) : (
-            <Link className="kb-link" href={line.link.href} target="_blank" rel="noopener noreferrer">
+            <Link className="kb-link kb-tap" href={line.link.href} target="_blank" rel="noopener noreferrer">
               {line.link.label}
             </Link>
           )}
@@ -92,7 +92,7 @@ function Line({ line, onRecheck }: { line: StatusLine; onRecheck: () => void }) 
       {line.link2 && (
         <>
           {" · "}
-          <Link className="kb-link" href={line.link2.href} target="_blank" rel="noopener noreferrer">
+          <Link className="kb-link kb-tap" href={line.link2.href} target="_blank" rel="noopener noreferrer">
             {line.link2.label}
           </Link>
         </>

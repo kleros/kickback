@@ -10,7 +10,7 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { GradientButton } from "@/components/ui/GradientButton";
 import { NumberPop } from "@/components/ui/NumberPop";
 
-import { zonedDateText } from "@/utils/time";
+import { spanText, zonedDateText } from "@/utils/time";
 
 import { useBlockTime } from "@/lib/web3/chain-time";
 
@@ -21,7 +21,7 @@ import { Messages } from "./Messages";
 import { Addr, ConfirmDialog, Figures, TxLink } from "./parts";
 import { useEventRecord } from "../hooks/useEventRecord";
 import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
-import { lostRuledCount, projectedShare, shareAfterSettling, unpaidLede } from "../model/payout";
+import { cameRuledCount, lostRuledCount, projectedShare, shareAfterSettling, unpaidLede } from "../model/payout";
 import { casesLine, isFull, NEXT_STEP, payoutsReadyStep, type NextStep } from "../model/phase";
 import { heldSplitCount } from "../model/record";
 import { assetText, TYPED_WORDS, when } from "../model/view";
@@ -134,12 +134,21 @@ export function OverviewScreen({ court }: { court: string }) {
           .filter(Boolean)
           .join(" ")
       : casesLine(cases, Math.min(readyToSettle, cases));
-  // after the release, settling a lost ruled case first raises every share: one send then pays everyone in full
+  // after the release, settling a lost ruled case first raises every share: one send then pays everyone what is
+  // decided (in full once no other case is open; a case still open can still change the share)
   const lostRuled = info.phase === 2 ? lostRuledCount(data.challenges) : 0;
+  const othersOpen = Math.max(0, info.openCases - lostRuled);
   const settleFirstText =
     lostRuled > 0 && data.unpaid.length > 0
-      ? ` ${lostRuled === 1 ? "Settle the ruled case first" : `Settle the ${lostRuled} ruled cases first`}: each attendee's share then rises from ${assetText(info.payoutShare, info)} to ${assetText(shareAfterSettling(info.payoutShare, info.attendeeCount, info.openCases, lostRuled), info)}, so one send pays everyone in full. Sending now means a second payment for the difference later.`
+      ? ` ${lostRuled === 1 ? "Settle the ruled case first" : `Settle the ${lostRuled} ruled cases first`}: each attendee's share then rises from ${assetText(info.payoutShare, info)} to ${assetText(shareAfterSettling(info.payoutShare, info.attendeeCount, info.openCases, lostRuled), info)}${
+          othersOpen === 0
+            ? ", so one send pays everyone in full. Sending now means a second payment for the difference later."
+            : `, so one send then pays everyone what has been decided so far. Sending now means an extra payment for the difference later. ${othersOpen === 1 ? "The other open Kleros case still holds a share, so its ruling" : `${othersOpen} other open Kleros cases still hold a share each, so their rulings`} can still mean another payment.`
+        }`
       : "";
+  // open cases with a final "came" ruling never raise the share: the others still can
+  const cameRuled = Math.min(cameRuledCount(data.challenges), info.openCases);
+  const rising = info.openCases - cameRuled;
   const splits = heldSplitCount(record.data);
   const payText =
     data.unpaid.length > 0 || data.refused.length > 0
@@ -152,6 +161,7 @@ export function OverviewScreen({ court }: { court: string }) {
           data.refused.length,
           info.openCases,
           splits,
+          cameRuled,
         )
       : "";
   // nothing to answer yet: say when to come back instead
@@ -268,7 +278,7 @@ export function OverviewScreen({ court }: { court: string }) {
                       ? {
                           title: "All done",
                           detail:
-                            info.openCases > 0
+                            rising > 0
                               ? "Every attendee has been paid their share so far."
                               : "Every attendee has been paid their share.",
                           tab: null,
@@ -286,9 +296,15 @@ export function OverviewScreen({ court }: { court: string }) {
                               data.refused.length,
                               info.openCases,
                               splits,
+                              cameRuled,
                             ),
                           }
-                        : NEXT_STEP[phase];
+                        : phase === "List not closed"
+                          ? {
+                              ...NEXT_STEP[phase],
+                              detail: `${info.attendeeCount === 1 ? "1 guest is" : `${info.attendeeCount} guests are`} saved, but the list is not closed yet. Add anyone missing, then press “Confirm and close” on the Attendance tab by ${when(info.claimDeadline)}. Saving is not enough: if the list is not closed by then, every guest, including those you saved, can withdraw their full deposit, and no one gets a share. Closing starts the challenge window, which lasts ${spanText(info.challengePeriod)}.`,
+                            }
+                          : NEXT_STEP[phase];
   const booking = phase === "Deposits open" || phase === "Live now";
   const guestLink = `${typeof window === "undefined" ? "" : window.location.origin}${paths.event.getHref(address)}`;
   const deadline =

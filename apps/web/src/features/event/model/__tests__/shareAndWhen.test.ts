@@ -1,7 +1,7 @@
 import { parseEther } from "viem";
 import { describe, expect, it } from "vitest";
 
-import { shareExample } from "../share";
+import { heldLabel, shareExample } from "../share";
 import { dayText, deadlineText, eventDateText, sameClock, visitorText } from "../when";
 
 const IST = { offset: 330, zone: "IST" };
@@ -123,5 +123,15 @@ describe("dates on the event's clock", () => {
       for (const text of [eventDateText(bad, IST), dayText(bad, null), visitorText(bad, "UTC")])
         expect(text).toBe("Date not available");
     expect(sameClock(1e15, IST, "UTC")).toBe(true);
+  });
+});
+
+describe("heldLabel", () => {
+  it("names a ruled case as ruled, to settle, not with Kleros", () => {
+    expect(heldLabel(0, 0, 1)).toBe("ruled, to settle");
+    expect(heldLabel(0, 2, 0)).toBe("with Kleros");
+    expect(heldLabel(1, 0, 0)).toBe("waiting for an answer");
+    expect(heldLabel(1, 1, 1)).toBe("1 waiting · 1 with Kleros · 1 ruled, to settle");
+    expect(heldLabel(0, 1, 1)).toBe("1 with Kleros · 1 ruled, to settle");
   });
 });

@@ -716,3 +716,133 @@ describe("depositState, round 7 fixes", () => {
     expect(view.lines.length).toBeLessThanOrEqual(2);
   });
 });
+
+describe("depositState: round 9 fixes", () => {
+  const HASH9 = `0x${"ab".repeat(32)}` as const;
+  const OTHER = "0x00000000000000000000000000000000000000ee" as const;
+  const texts = (v: ReturnType<typeof depositState>) => v.lines.map((l) => l.text);
+
+  it("the organiser's card points to a ruled case while challenges are still open", () => {
+    const b = baseInput();
+    const end = b.eventEnd;
+    const inWindow = {
+      ...b,
+      organiser: true,
+      stakerCount: 3,
+      phase: 1,
+      challengeEndsAt: end + 86_400,
+      chainNow: end + 3_600,
+      timeText: () => "Mon 30 Nov, 05:48",
+    };
+    const line = (over: Partial<DepositInput>) => depositState({ ...inWindow, ...over }).lines[0]?.text;
+    expect(line({ ruledCases: 1, openCases: 1 })).toBe("Kleros has ruled on a case: settle it on the organiser page.");
+    expect(line({ ruledCases: 2, openCases: 2 })).toBe(
+      "Kleros has ruled on 2 cases: settle them on the organiser page.",
+    );
+    expect(line({ ruledCases: 0, openCases: 1 })).toBe("Challenges are open until Mon 30 Nov, 05:48.");
+    // a challenge to answer comes first
+    expect(line({ ruledCases: 1, openCases: 1, waitingChallenges: 1 })).toBe(
+      "A challenge is waiting for your answer on the organiser page.",
+    );
+  });
+
+  describe("an attendee who has not claimed, with another guest's ruled case", () => {
+    const c = galleryInput("claim");
+    const share = 12500000000000000n;
+    const withRuling = (ruling: number, over: Partial<DepositInput> = {}) =>
+      depositState({
+        ...c,
+        openCases: 2,
+        attendeeCount: 2,
+        guest: { ...c.guest!, claimable: share, ruledCase: { wallet: OTHER, ruling } },
+        ...over,
+      });
+    it.each([2, 0])("ruling %i: settle first, with the higher payout", (ruling) => {
+      const view = withRuling(ruling);
+      expect(view.action).toBe("settle");
+      expect(view.button).toBe("Settle the ruling");
+      expect(view.label).toBe("Ready to claim");
+      // 0.0125 + 0.0125 / (2 attendees + 1 case still open) = 0.016667
+      expect(texts(view)).toEqual([
+        "Kleros has ruled on a case. Settle it first.",
+        "Your payout then rises to ≈0.016667 ETH.",
+      ]);
+    });
+    it("ruling 1 (came): the plain claim", () => {
+      const view = withRuling(1);
+      expect(view.action).toBe("claim");
+    });
+    it("a failed settle never blocks the claim", () => {
+      const view = withRuling(2, {
+        moneySend: { account: c.wallet.address, action: "settle", status: "error", errorKind: "refused" },
+      });
+      expect(view.action).toBe("claim");
+      expect(view.lines[0]?.tone).toBe("err");
+    });
+  });
+
+  describe("paid attendees once the only open case was ruled came", () => {
+    const p = galleryInput("paid-out");
+    it("paid out, not paid so far", () => {
+      const view = depositState({
+        ...p,
+        openCases: 1,
+        guest: { ...p.guest!, ruledCase: { wallet: OTHER, ruling: 1 }, cameRuled: 1 },
+      });
+      expect(view.label).toBe("Paid out");
+      expect(texts(view)[0]).toBe("Kleros ruled a guest came. Anyone can settle it.");
+    });
+    it("still paid so far with another case open", () => {
+      const view = depositState({
+        ...p,
+        openCases: 2,
+        guest: { ...p.guest!, ruledCase: { wallet: OTHER, ruling: 1 }, cameRuled: 1 },
+      });
+      expect(view.label).toBe("Paid so far");
+      const unruled = depositState({ ...p, openCases: 2, guest: { ...p.guest!, cameRuled: 1 } });
+      expect(unruled.label).toBe("Paid so far");
+      expect(texts(unruled)[0]).toBe("A share is held for a Kleros case.");
+    });
+  });
+
+  it("a settle success keeps the line that explains the extra", () => {
+    const c = galleryInput("claim");
+    const view = depositState({
+      ...c,
+      heldSplit: 4166666666666666n,
+      heldSplitCount: 1,
+      guest: { ...c.guest!, sharePaid: 12500000000000000n, claimable: 4166666666666666n },
+      moneySend: {
+        account: c.wallet.address,
+        action: "settle",
+        status: "success",
+        hash: HASH9,
+        finishedAt: c.wallNow,
+      },
+    });
+    expect(texts(view)).toEqual([
+      "Kleros case settled.",
+      "This extra is a Kleros case's held share, split among attendees.",
+    ]);
+  });
+
+  it("a guest already saved on the list is told so, never pointed to a challenge", () => {
+    const a = galleryInput("already");
+    const after = { ...a, chainNow: a.eventEnd + 60, claimDeadline: a.eventEnd + 7 * 86_400 };
+    const saved = depositState({ ...after, guest: { ...a.guest!, attended: true } });
+    expect(texts(saved)[0]).toBe("You are on the attendance list.");
+    expect(texts(saved)[1]).toMatch(/^The organiser closes it by /);
+    expect(JSON.stringify(saved.lines)).not.toContain("challenge");
+    const noDue = depositState({ ...after, claimDeadline: undefined, guest: { ...a.guest!, attended: true } });
+    expect(texts(noDue)[1]).toBe("Next, the organiser closes the list.");
+    // not on the list yet: the challenge line as before
+    expect(texts(depositState(after))[1]).toBe("Left off the list? You can challenge.");
+  });
+
+  it("a turned-away guest is never offered the deposit link, even before the refund date loads", () => {
+    const r = galleryInput("refunded");
+    const view = depositState({ ...r, history: { txHash: r.history!.txHash } });
+    expect(view.action).not.toBe("copy");
+    expect(view.label).toBe("Turned away");
+  });
+});

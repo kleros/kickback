@@ -127,6 +127,14 @@
   position: absolute;
   inset: -12px -6px;
 }
+/* two links side by side on a card line ("Deposit · Refund"): the full 44 px height, but a narrower sideways
+   reach, so neighbouring hit boxes never meet */
+@media (pointer: coarse) {
+  .tk-slot .kb-link.kb-tap::after,
+  .tk-slot .tk-inline::after {
+    inset: -12px -3px;
+  }
+}
 .tk-rcpt {
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr) auto;

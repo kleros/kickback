@@ -41,6 +41,19 @@ export function shareAfterSettling(share: bigint, attendeeCount: number, openCas
 export const lostRuledCount = (challenges: readonly { state: number; isRuled?: boolean; ruling?: number }[]) =>
   challenges.filter((c) => c.state === 2 && c.isRuled === true && (c.ruling === 0 || c.ruling === 2)).length;
 
+/** Open cases with a final "came" ruling, not settled yet: their held share goes to that guest, never the attendees. */
+export const cameRuledCount = (challenges: readonly { state: number; isRuled?: boolean; ruling?: number }[]) =>
+  challenges.filter((c) => c.state === 2 && c.isRuled === true && c.ruling === 1).length;
+
+/**
+ * The open cases that can still raise every attendee's share: all but those Kleros finally ruled "came". A case not
+ * ruled yet, ruled 0 or 2, or ruled but not recorded yet, still can.
+ */
+export const risingCases = (
+  openCases: number,
+  challenges: readonly { state: number; isRuled?: boolean; ruling?: number }[],
+) => Math.max(0, openCases - Math.min(cameRuledCount(challenges), openCases));
+
 const attendeesText = (n: number) => `${n} ${n === 1 ? "attendee" : "attendees"}`;
 const isAre = (n: number) => (n === 1 ? "is" : "are");
 
@@ -59,8 +72,14 @@ export function unpaidLede(
   openCases = 0,
   /** How many held shares have been split so far (undefined while the record is loading). */
   splits?: number,
+  /** Of the open cases, those with a final "came" ruling: they can no longer raise the share. */
+  cameRuled = 0,
 ) {
   const n = unpaid.length;
+  const came = Math.min(cameRuled, openCases);
+  // the cases that can still raise the share: only these make it a share "so far"
+  const rising = openCases - came;
+  const soFar = rising > 0 ? " so far" : "";
   const after =
     splits === undefined || splits < 1
       ? "after a Kleros case's held share was split"
@@ -68,15 +87,22 @@ export function unpaidLede(
         ? "after the share held for a Kleros case was split"
         : `after the shares held for ${splits} Kleros cases were split`;
   const held =
-    openCases === 1
-      ? "a share is held for the open Kleros case and is split among the attendees unless Kleros rules that guest came"
-      : `a share is held for each of the ${openCases} open Kleros cases, and each is split among the attendees unless Kleros rules that guest came`;
+    rising === 1
+      ? `a share is held for the ${came > 0 ? "other " : ""}open Kleros case and is split among the attendees unless Kleros rules that guest came`
+      : `a share is held for each of the ${rising} ${came > 0 ? "other " : ""}open Kleros cases, and each is split among the attendees unless Kleros rules that guest came`;
+  // a final "came" ruling not settled yet: its share is held for that guest, and changes nobody else's
+  const cameText =
+    came === 0
+      ? ""
+      : came === 1
+        ? " A share is held for the guest Kleros ruled came until their case is settled; then it goes to them."
+        : ` Shares are held for ${came} guests Kleros ruled came until their cases are settled; then each goes to that guest.`;
   if (n === 0)
     return refused > 0
-      ? `Each attendee's share is ${fmt(share)}${openCases > 0 ? " so far" : ""}. Every share has been sent; ${refused === 1 ? "one could" : `${refused} could`} not be delivered and can be claimed on the guest page.${openCases > 0 ? ` Also, ${held}.` : ""}`
-      : openCases > 0
-        ? `Each attendee's share is ${fmt(share)} so far. Every attendee has been paid so far; ${held}.`
-        : `Each attendee's share is ${fmt(share)}. Every attendee has been paid.`;
+      ? `Each attendee's share is ${fmt(share)}${soFar}. Every share has been sent; ${refused === 1 ? "one could" : `${refused} could`} not be delivered and can be claimed on the guest page.${rising > 0 ? ` Also, ${held}.` : ""}${cameText}`
+      : rising > 0
+        ? `Each attendee's share is ${fmt(share)} so far. Every attendee has been paid so far; ${held}.${cameText}`
+        : `Each attendee's share is ${fmt(share)}. Every attendee has been paid.${cameText}`;
   const partly = unpaid.filter((u) => u.partlyPaid);
   const send = `They can claim it on the guest page, or you can send what each is owed now (you pay the network fee). The Guests tab shows each payment.`;
   if (partly.length > 0) {
@@ -94,6 +120,6 @@ export function unpaidLede(
     return `${head}: ${partText}${full > 0 ? ` and ${full} ${isAre(full)} owed the full ${fmt(share)}` : ""}. ${send}`;
   }
   if (n < total)
-    return `${n} of ${attendeesText(total)} ${n === 1 ? "has" : "have"} not been paid yet. ${n === 1 ? "They can claim" : "Each can claim"} ${fmt(share)} on the guest page, or you can send ${n === 1 ? "it to them" : "them their shares"} now (you pay the network fee). The Guests tab shows each payment.`;
-  return `Each attendee can claim ${fmt(share)} on the guest page. You can also send every attendee their share now (you pay the network fee).`;
+    return `${n} of ${attendeesText(total)} ${n === 1 ? "has" : "have"} not been paid yet. ${n === 1 ? "They can claim" : "Each can claim"} ${fmt(share)}${soFar} on the guest page, or you can send ${n === 1 ? "it to them" : "them their shares"} now (you pay the network fee). The Guests tab shows each payment.`;
+  return `Each attendee can claim ${fmt(share)}${soFar} on the guest page. You can also send every attendee their share now (you pay the network fee).`;
 }

@@ -1,4 +1,5 @@
 import { presenceEventAbi, presenceFactoryAbi } from "@kickback/contracts";
+import { MAX_SETTLEMENT_WINDOW, MIN_SETTLEMENT_WINDOW } from "@kickback/contracts/protocol";
 import {
   BaseError,
   ContractFunctionRevertedError,
@@ -37,6 +38,17 @@ export const KLEROS_ERRORS: readonly (readonly [RegExp, string])[] = [
   [/Value is less than required/i, "The Kleros fee changed a moment ago. Reload the page and try again."],
 ];
 
+/** What the organiser can do about each setting `BadConfig(field)` names (PresenceEvent and PresenceFactory). */
+const BAD_CONFIG_TEXT: Record<string, string> = {
+  eventEnd:
+    "The event's end time has already passed, or is more than 2 years away. Check the end time and that your device's clock is right.",
+  claimDeadline: `Choose ${MIN_SETTLEMENT_WINDOW / 86_400} to ${MAX_SETTLEMENT_WINDOW / 86_400} days to confirm who came.`,
+  name: "The event name is not valid. Give it a name of plain text, without quotes, backslashes or line breaks.",
+  url: "Paste the event's Luma link, such as https://luma.com/abc123.",
+  depositAmount: "The deposit must be more than 0.",
+  token: "This address is not a token contract.",
+};
+
 const eth = (x: unknown) => `${fmt(BigInt(x as bigint))} ETH`;
 
 /** Plain words for each PresenceEvent / PresenceFactory custom error, from its decoded arguments. */
@@ -48,7 +60,8 @@ export const KICKBACK_ERROR_TEXT: Record<string, (args: readonly unknown[]) => s
     "The event is no longer taking deposits or changes (the list is closed, or it was paid out or cancelled).",
   NotListed: () => "This is only possible after the attendance list is closed and before the payout.",
   ZeroAddress: () => "One of the addresses is empty or zero.",
-  BadConfig: ([f]) => `This event setting is not valid: ${String(f)}.`,
+  // never the contract's field name: a plain sentence for each setting the contract checks
+  BadConfig: ([f]) => BAD_CONFIG_TEXT[String(f)] ?? "One of the event's settings is not valid.",
   TooLate: () => "Too late: this window has closed.",
   TooEarly: () => "Too early: this is not possible yet. Check the times on the page.",
   Reentrancy: () => "The contract refused this call. Nothing was sent.",
@@ -169,9 +182,7 @@ export function errorText(error: unknown, abi: Abi = PRESENCE_ERRORS_ABI): strin
   const decoded = decodeRevert(error, abi);
   if (decoded && decoded.errorName !== "Error" && decoded.errorName !== "Panic") {
     const text = KICKBACK_ERROR_TEXT[decoded.errorName];
-    return text
-      ? text(decoded.args)
-      : `The contract refused this transaction (${decoded.errorName}). Nothing was sent.`;
+    return text ? text(decoded.args) : "The contract refused this transaction. Nothing was sent.";
   }
   const reason = decoded?.errorName === "Error" ? String(decoded.args[0] ?? "") : "";
   for (const [re, text] of KLEROS_ERRORS) if (re.test(reason) || re.test(raw)) return text;

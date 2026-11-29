@@ -20,7 +20,7 @@ import { spanText } from "@/utils/time";
 import { HOW_IT_WORKS_ID } from "@/config/paths";
 
 import { unitsText } from "../model/depositState";
-import type { ShareExample } from "../model/share";
+import { heldLabel, type ShareExample } from "../model/share";
 import type { EventClock } from "../model/when";
 import { deadlineText, sameClock, visitorText } from "../model/when";
 
@@ -252,12 +252,8 @@ function SplitFigure({ example }: { example: ShareExample }) {
   const countedNote = `${example.pending > 0 ? " Each waiting challenge counts as a share: the guest either joins the list or goes to Kleros, where a share is held." : ""}${deciding > 0 ? ` A share is held for ${deciding === 1 ? "the case" : "each case"} with Kleros until ${deciding === 1 ? "it is" : "they are"} decided.` : ""}${ruled > 0 ? ` Kleros has ruled on ${ruled === 1 ? "1 case" : `${ruled} cases`}; ${ruled === 1 ? "its result counts" : "their results count"} once someone settles ${ruled === 1 ? "it" : "them"}.` : ""}`;
   // the circles neither ticked nor pooled: challenges waiting for an answer and cases with Kleros
   const inWait = example.pending + example.held;
-  const waitLabel =
-    example.held === 0
-      ? "waiting for an answer"
-      : example.pending === 0
-        ? "with Kleros"
-        : `${example.pending} waiting, ${example.held} with Kleros`;
+  // a case Kleros has ruled on is not "with Kleros" any more: it waits to be settled
+  const waitLabel = heldLabel(example.pending, deciding, ruled);
   // the event is over once the list exists: what happened is told in the past tense
   const past = example.basis === "paid" || example.basis === "list";
   const paid = example.basis === "paid";

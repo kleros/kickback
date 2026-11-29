@@ -55,26 +55,31 @@ export async function readGuestMoney(
       ? await readAppeal(client, contract, wallet, guest.challenge.arbitratorDisputeID)
       : undefined;
   // an attendee's held share can wait on another guest's ruled case: find one anyone can settle now
-  const ruledCase = guest.attended ? await readRuledCase(client, contract, wallet) : undefined;
+  const ruled = guest.attended ? await readRuledCases(client, contract, wallet) : undefined;
   return {
     ...guest,
     challenge: { ...guest.challenge, ruling, isRuled, appeal },
-    ...(ruledCase ? { ruledCase } : {}),
+    ...(ruled?.ruledCase ? { ruledCase: ruled.ruledCase } : {}),
+    ...(ruled?.cameRuled !== undefined ? { cameRuled: ruled.cameRuled } : {}),
     allowance,
     tokenBalance,
   };
 }
 
-/** The first other guest's Kleros case that is ruled (0, 1 or 2) and not settled yet, or undefined. */
-export async function readRuledCase(
+/**
+ * Other guests' Kleros cases that are ruled (0, 1 or 2) and not settled yet: the first one anyone can settle (one
+ * that raises the attendees' share first), and how many are final "came" rulings (those can no longer raise it).
+ * Undefined when unknown.
+ */
+export async function readRuledCases(
   client: PublicClient,
   contract: Address,
   wallet: Address,
-): Promise<{ wallet: Address; ruling: number } | undefined> {
+): Promise<{ ruledCase?: { wallet: Address; ruling: number }; cameRuled: number } | undefined> {
   try {
     const c = { address: contract, abi: presenceEventAbi } as const;
     const open = await client.readContract({ ...c, functionName: "openCases" });
-    if (open === 0n) return undefined;
+    if (open === 0n) return { cameRuled: 0 };
     const challengers = (await client.readContract({ ...c, functionName: "challengers" })).filter(
       (s) => s.toLowerCase() !== wallet.toLowerCase(),
     );
@@ -84,8 +89,9 @@ export async function readRuledCase(
     const disputed = challengers
       .map((s, i) => ({ wallet: s, ...challengeOf(raw[i]!) }))
       .filter((ch) => ch.state === 2 && ch.matcher !== zeroAddress);
-    if (disputed.length === 0) return undefined;
+    if (disputed.length === 0) return { cameRuled: 0 };
     const resolver = await client.readContract({ ...c, functionName: "disputeResolver" });
+    const ruled: { wallet: Address; ruling: number }[] = [];
     for (const ch of disputed) {
       const d = await client.readContract({
         address: resolver,
@@ -93,9 +99,12 @@ export async function readRuledCase(
         functionName: "disputes",
         args: [ch.localDisputeID],
       });
-      if (d[1] && Number(d[2]) <= 2) return { wallet: ch.wallet, ruling: Number(d[2]) };
+      if (d[1] && Number(d[2]) <= 2) ruled.push({ wallet: ch.wallet, ruling: Number(d[2]) });
     }
-    return undefined;
+    return {
+      ruledCase: ruled.find((r) => r.ruling !== 1) ?? ruled[0],
+      cameRuled: ruled.filter((r) => r.ruling === 1).length,
+    };
   } catch {
     // unknown: the card keeps the plain wording
     return undefined;

@@ -9,6 +9,7 @@ import {
   eventConfig,
   LUMA_URL,
   lumaLinkProblem,
+  MAX_LEAD_TIME,
   MAX_SETTLEMENT_WINDOW,
   MIN_SETTLEMENT_WINDOW,
   withHttps,
@@ -35,6 +36,7 @@ import { ConnectWallet } from "@/components/wallet/ConnectWallet";
 
 import { isShowableTime, zonedDateText } from "@/utils/time";
 
+import { useChainTime } from "@/lib/web3/chain-time";
 import { isSendBusy, sentTxStore, useSend, useSendHolder, useSentTx } from "@/lib/web3/send";
 import { useRestoringWallet } from "@/lib/web3/useRestoringWallet";
 import { wagmiConfig } from "@/lib/web3/wagmi";
@@ -164,7 +166,31 @@ export function CreateScreen() {
   const { address, chainId } = useAccount();
   // wagmi is restoring a saved session: no Connect prompt yet
   const restoring = useRestoringWallet();
-  const [form, setForm] = useState<Form>(() => initialForm());
+  // a message belongs to the wallet that sent it: drop it on Disconnect or an account switch
+  const accountKey = address?.toLowerCase();
+  // the form belongs to the wallet that typed it, like the messages: one draft per wallet, in memory only (never
+  // stored, so nothing one wallet typed survives a reload for another). A switch to another wallet, or Disconnect,
+  // deliberately shows a fresh form: another wallet is never offered one press to re-create someone else's event.
+  // Switching back finds the wallet's own draft again.
+  const draftKey = accountKey ?? "none";
+  // a fresh form: the device's zone and default dates once in the browser (the server renders its own)
+  const [fresh, setFresh] = useState<Form>(() => initialForm());
+  const [drafts, setDrafts] = useState<Record<string, Form>>({});
+  const form = drafts[draftKey] ?? fresh;
+  const setForm = (next: (f: Form) => Form) => setDrafts((d) => ({ ...d, [draftKey]: next(d[draftKey] ?? fresh) }));
+  // what was typed while no wallet was connected goes to the wallet that connects next (typing first, then
+  // connecting, or a session being restored); a switch from one wallet to another never copies a draft
+  const lastKey = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const before = lastKey.current;
+    lastKey.current = accountKey;
+    if (!accountKey || before !== undefined) return;
+    setDrafts((d) => {
+      if (!d.none || d[accountKey]) return d;
+      const { none, ...rest } = d;
+      return { ...rest, [accountKey]: none };
+    });
+  }, [accountKey]);
   // the server renders in its own zone and on its own clock: take the device's once in the browser
   const [deviceZone, setDeviceZone] = useState("UTC");
   const [mounted, setMounted] = useState(false);
@@ -172,12 +198,19 @@ export function CreateScreen() {
     const zone = browserZone();
     setDeviceZone(zone);
     setMounted(true);
+    setFresh((f) => ({ ...f, zone, ...defaultDates() }));
     // never over anything already typed
-    setForm((f) => ({ ...f, zone, ...(f.start || f.end ? {} : defaultDates()) }));
+    setDrafts((d) =>
+      Object.fromEntries(
+        Object.entries(d).map(([k, f]) => [k, { ...f, zone, ...(f.start || f.end ? {} : defaultDates()) }]),
+      ),
+    );
   }, []);
   const [error, setError] = useState<{ text: string; at: number } | null>(null);
-  // a message belongs to the wallet that sent it: drop it on Disconnect or an account switch
-  const accountKey = address?.toLowerCase();
+  // "now" for the form's checks: the later of the device's clock and the chain's (a device a few minutes slow
+  // would otherwise let through an end time the chain refuses); re-rendered on every block
+  const chainTime = useChainTime(DEFAULT_CHAIN_ID).data;
+  const nowSec = Math.max(Math.floor(Date.now() / 1000), chainTime?.now ?? 0);
   // this visit's creates, one per wallet that sent one (a create belongs to the wallet that sent it, like every
   // send): its hash once the wallet gave it ("Waiting for confirmation (0x…)"), and whether it is confirmed
   const [creates, setCreates] = useState<Record<string, { hash?: Hash; created?: boolean }>>({});
@@ -230,22 +263,21 @@ export function CreateScreen() {
     // a create confirmed while the page was reloading: its zone goes to the event it created
     if (address) eventZone.settle(DEFAULT_CHAIN_ID, address, earlierContract);
   }, [earlierContract, queryClient, address]);
-  // the notice shows once: leaving the page forgets the mined record
-  // (only on leaving: a wallet reconnecting or switching away and back still finds its notice)
-  const shownMined = useRef(new Map<string, { account: Address; hash: Hash }>());
+  // the notice shows once: kept here for this visit (per wallet, so switching away and back still finds it), and
+  // the stored record is forgotten as soon as its receipt was read, so a later visit (a reload, a bookmark, a new
+  // tab) starts clean. A failed read keeps the record, so the next visit can try again.
+  const [minedNotice, setMinedNotice] = useState<Record<string, Address>>({});
   useEffect(() => {
-    if (earlierMined && address)
-      shownMined.current.set(address.toLowerCase(), { account: address, hash: earlierMined as Hash });
-  }, [earlierMined, address]);
-  useEffect(() => {
-    const shown = shownMined.current;
-    return () => {
-      if (factory)
-        for (const { account, hash } of shown.values()) sentTxStore.forget(DEFAULT_CHAIN_ID, factory, account, hash);
-    };
-  }, [factory]);
-  const set = (key: keyof Form) => (e: { currentTarget: { value: string } }) =>
-    setForm({ ...form, [key]: e.currentTarget.value });
+    if (!factory || !address || !earlierMined || earlierEvent.isPending) return;
+    const contract = earlierEvent.data;
+    if (contract) setMinedNotice((m) => ({ ...m, [address.toLowerCase()]: contract }));
+    if (earlierEvent.isSuccess) sentTxStore.forget(DEFAULT_CHAIN_ID, factory, address, earlierMined as Hash);
+  }, [factory, address, earlierMined, earlierEvent.isPending, earlierEvent.isSuccess, earlierEvent.data]);
+  const noticeContract = accountKey ? minedNotice[accountKey] : undefined;
+  const set = (key: keyof Form) => (e: { currentTarget: { value: string } }) => {
+    const value = e.currentTarget.value;
+    setForm((f) => ({ ...f, [key]: value }));
+  };
 
   const asset = form.asset === "ETH" ? { symbol: "ETH", decimals: 18 } : token.data ? token.data : null;
   // many phone keyboards type a decimal comma: "0,01"; a thousands separator ("1,000") is refused instead
@@ -258,7 +290,7 @@ export function CreateScreen() {
   // the reasons follow the order of the fields on the form: name, Luma link, deposit, dates, days, capacity
   const build = () => {
     // the name alone, by the same rules as the final check (every other value here is a valid placeholder)
-    const t = Math.floor(Date.now() / 1000);
+    const t = nowSec;
     eventConfig({
       name: form.name,
       url: "",
@@ -307,7 +339,9 @@ export function CreateScreen() {
         `The end time does not exist in ${zoneText}: the clocks go forward that night. Pick another time.`,
       );
     if (!(end > start)) throw new Error("The event must end after it starts.");
-    if (!(end > Date.now() / 1000)) throw new Error("The event's end time has already passed.");
+    // a minute of margin: the transaction is mined after it is signed
+    if (!(end > nowSec + 60)) throw new Error("The event's end time has already passed.");
+    if (!(end <= nowSec + MAX_LEAD_TIME)) throw new Error("The event must end within 2 years.");
     const days = Number(form.deadlineDays);
     if (!Number.isInteger(days) || days < minDays || days > maxDays)
       throw new Error(`Enter a whole number of days from ${minDays} to ${maxDays}.`);
@@ -316,16 +350,19 @@ export function CreateScreen() {
       throw new Error("Enter the capacity as a whole number, such as 100, or leave it empty for no limit.");
     const capacity = capText ? Number(capText) : 0;
     if (capText && capacity === 0) throw new Error("Enter a capacity of at least 1, or leave it empty for no limit.");
-    return eventConfig({
-      name: form.name,
-      url,
-      token: form.asset === "ETH" ? undefined : (tokenAddress as Address),
-      depositAmount: units,
-      eventStart: start,
-      eventEnd: end,
-      claimDeadline: end + days * 86_400,
-      capacity,
-    });
+    return eventConfig(
+      {
+        name: form.name,
+        url,
+        token: form.asset === "ETH" ? undefined : (tokenAddress as Address),
+        depositAmount: units,
+        eventStart: start,
+        eventEnd: end,
+        claimDeadline: end + days * 86_400,
+        capacity,
+      },
+      nowSec,
+    );
   };
   // an invite token or another query is dropped before the link goes on chain: say so, with the link stored
   const typedUrl = withHttps(form.url);
@@ -383,7 +420,9 @@ export function CreateScreen() {
       : "";
   };
   const startUnix = zonedUnix(form.start, form.zone);
-  const startPassed = Number.isFinite(startUnix) && startUnix > 0 && startUnix < Date.now() / 1000;
+  const startPassed = Number.isFinite(startUnix) && startUnix > 0 && startUnix < nowSec;
+  const endUnix = zonedUnix(form.end, form.zone);
+  const endPassed = Number.isFinite(endUnix) && endUnix > 0 && endUnix <= nowSec;
 
   // set synchronously on the first press, per wallet: a double press in the same tick never sends a second create,
   // and another wallet connected meanwhile is not held up by this one's
@@ -417,10 +456,21 @@ export function CreateScreen() {
       const contract = log?.args.eventContract;
       if (contract) eventZone.settle(DEFAULT_CHAIN_ID, sender, contract);
       if (!senderConnected()) {
+        setDrafts((d) => {
+          const next = { ...d };
+          delete next[key];
+          return next;
+        });
         // another wallet is connected: the record stays, so the sender is told once they come back
         drop();
         return;
       }
+      // the event exists: its draft is never offered again, to this wallet or any other
+      setDrafts((d) => {
+        const next = { ...d };
+        delete next[key];
+        return next;
+      });
       // locked from here: a second press would create a second event
       setCreates((c) => ({ ...c, [key]: { hash: receipt.transactionHash, created: true } }));
       if (factory) sentTxStore.forget(DEFAULT_CHAIN_ID, factory, sender, receipt.transactionHash);
@@ -469,7 +519,10 @@ export function CreateScreen() {
               className="og-input"
               value={form.name}
               // a tab or another invisible character (pasted from a spreadsheet) becomes a space, as it is shown
-              onChange={(e) => setForm({ ...form, name: e.currentTarget.value.replace(CONTROL_CHARS, " ") })}
+              onChange={(e) => {
+                const name = e.currentTarget.value.replace(CONTROL_CHARS, " ");
+                setForm((f) => ({ ...f, name }));
+              }}
             />
           </Field>
           <Field label="Luma event page" full hint="Required. Guests register there; Kickback only holds the deposits.">
@@ -545,9 +598,11 @@ export function CreateScreen() {
           <Field
             label="Ends"
             hint={
-              shown(form.end)
-                ? `${shown(form.end)}. Deposits stay open until then, for walk-ins.`
-                : "Deposits stay open until then, for walk-ins."
+              endPassed
+                ? "This end time has already passed. Choose a later end time."
+                : shown(form.end)
+                  ? `${shown(form.end)}. Deposits stay open until then, for walk-ins.`
+                  : "Deposits stay open until then, for walk-ins."
             }
           >
             <input className="og-input" type="datetime-local" value={form.end} onChange={set("end")} />
@@ -614,10 +669,10 @@ export function CreateScreen() {
           )}
         </p>
       )}
-      {earlierMined && earlierContract && (
+      {noticeContract && !created && !minePending && (
         <p className="og-success" data-testid="create-earlier" role="status">
           Your event was created.{" "}
-          <Link href={paths.organiseEvent.getHref(earlierContract)} className="kb-link">
+          <Link href={paths.organiseEvent.getHref(noticeContract)} className="kb-link">
             Open the event
           </Link>
           .

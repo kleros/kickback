@@ -86,3 +86,19 @@ export function shareExample(
     basis,
   };
 }
+
+/**
+ * The label under the count of challenges neither ticked nor pooled: "waiting for an answer", "with Kleros",
+ * "ruled, to settle", or each part counted when there are several kinds ("1 waiting · 1 with Kleros · 1 ruled, to
+ * settle"; " · " so it does not clash with the comma inside "ruled, to settle").
+ */
+export function heldLabel(pending: number, deciding: number, ruled: number): string {
+  const parts = [
+    pending > 0 && { n: pending, t: "waiting" },
+    deciding > 0 && { n: deciding, t: "with Kleros" },
+    ruled > 0 && { n: ruled, t: "ruled, to settle" },
+  ].filter((x): x is { n: number; t: string } => !!x);
+  if (parts.length === 0) return "waiting for an answer";
+  if (parts.length === 1) return parts[0]!.t === "waiting" ? "waiting for an answer" : parts[0]!.t;
+  return parts.map((p) => `${p.n} ${p.t}`).join(" · ");
+}

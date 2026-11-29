@@ -4,8 +4,13 @@ import { isAddress, type Address } from "viem";
  * The accounts the app can be driven as, for Playwright and hand debugging.
  */
 
-/** Mock wiring is compiled out of production builds entirely. */
-export const isMockWalletEnabled = process.env.NODE_ENV !== "production";
+/**
+ * Mock wiring is compiled out of production builds entirely, except a local-chain build made for the browser
+ * tests (NEXT_PUBLIC_CHAIN=hardhat with NEXT_PUBLIC_E2E_MOCK_WALLET=1), which runs much lighter than `next dev`.
+ */
+export const isMockWalletEnabled =
+  process.env.NODE_ENV !== "production" ||
+  (process.env.NEXT_PUBLIC_CHAIN === "hardhat" && process.env.NEXT_PUBLIC_E2E_MOCK_WALLET === "1");
 
 /** wagmi's `mock` connector's id. */
 export const MOCK_CONNECTOR_ID = "mock";

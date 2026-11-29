@@ -22,6 +22,7 @@ import { useEventRecord } from "../hooks/useEventRecord";
 import { useLumaBook } from "../hooks/useLumaBook";
 import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
 import { guestStatus } from "../model/guestStatus";
+import { risingCases } from "../model/payout";
 import {
   recordBlocks,
   recordCsv,
@@ -87,11 +88,13 @@ export function txLinks(rec: WalletRecord | undefined) {
       rec.payments.filter((p) => p.kind === "refund"),
     ),
   );
+  // a won (or split) case pays the challenge money back in its settle transaction: that link names both steps
+  const settleTx = c?.resolved?.tx.toLowerCase();
   links.push(
     ...numbered(
       "Challenge money back",
       rec.payments.filter((p) => p.kind === "challenge"),
-    ),
+    ).map((l) => (settleTx && l.tx.toLowerCase() === settleTx ? { ...l, label: "Settled (challenge money back)" } : l)),
   );
   links.push(
     ...numbered(
@@ -100,7 +103,7 @@ export function txLinks(rec: WalletRecord | undefined) {
     ),
   );
   // the settlement and the held-share split, unless a payment above already links the same transaction
-  if (c?.resolved && !links.some((l) => l.tx === c.resolved!.tx))
+  if (c?.resolved && !links.some((l) => l.tx.toLowerCase() === settleTx))
     links.push({ label: "Settled", tx: c.resolved.tx, block: c.resolved.block });
   if (c?.heldSplit && !links.some((l) => l.tx === c.heldSplit!.tx))
     links.push({ label: "Share split", tx: c.heldSplit.tx, block: c.heldSplit.block });
@@ -203,7 +206,8 @@ export function GuestsScreen() {
           sharePaid: data.sharePaid.get(wallet.toLowerCase()),
           payoutShare: info.payoutShare,
           refused: refusedSet.has(wallet.toLowerCase()),
-          openCases: info.openCases,
+          // only the cases that can still raise the share make it "paid so far"
+          openCases: risingCases(info.openCases, data.challenges),
         }
       : undefined;
   const statusOfRow = (g: GuestRow) => guestStatus(g, info.phase, closed !== undefined, payOf(g.wallet), now);
@@ -254,7 +258,7 @@ export function GuestsScreen() {
               sharePaid: d.sharePaid.get(g.wallet.toLowerCase()),
               payoutShare: info.payoutShare,
               refused: refusedSet.has(g.wallet.toLowerCase()),
-              openCases: info.openCases,
+              openCases: risingCases(info.openCases, d.challenges),
             }
           : undefined,
         now,
@@ -351,7 +355,8 @@ export function GuestsScreen() {
         status,
         deposit: exact(info.depositAmount),
         depositTx: rec?.deposit ? txAt(rec.deposit) : undefined,
-        listedTx: added ? txAt(added) : undefined,
+        // the transaction that put them on the list, however it happened (a save, an answer, the release, a settle)
+        listedTx: rec?.added ? txAt(rec.added) : undefined,
         ...money(rec, g.wallet),
         challengeFee: c ? `${formatUnits(c.fee, 18)} ETH` : undefined,
         challengeTx: c ? txAt(c) : undefined,
@@ -366,7 +371,7 @@ export function GuestsScreen() {
             : answer.kind === "kleros"
               ? `Sent to Kleros (case ${answer.caseId}) by ${sameWallet(answer.matcher, organiserThen(answer.organiserThen)) ? theOrganiser(answer.organiserThen) : answer.matcher}`
               : answer.kind === "unanswered"
-                ? "Accepted unanswered"
+                ? "Not answered in time (added to the list when payouts were released)"
                 : "Accepted",
         answerTx: answer ? txAt(answer) : undefined,
         ruling: c?.resolved
@@ -509,15 +514,20 @@ export function GuestsScreen() {
           (() => {
             // the share can still rise while a Kleros case is open: it is final only once none is
             const open = info.openCases;
+            const rising = risingCases(open, d.challenges);
+            const came = open - rising;
             const lastSplit = splits.length ? splits[splits.length - 1]![1].challenge!.heldSplit! : undefined;
             const splitText =
               splits.length === 1 ? "the held share was split" : `${splits.length} held shares were split`;
             return {
-              label: open > 0 ? "Share per attendee so far" : "Final share per attendee",
+              label: rising > 0 ? "Share per attendee so far" : "Final share per attendee",
               detail:
                 `Each attendee's share after ${splitText}: ${exact(info.payoutShare)}` +
-                (open > 0
-                  ? `. A share is still held for ${open === 1 ? "1 open Kleros case" : `${open} open Kleros cases`}, so this rises if ${open === 1 ? "that guest loses" : "those guests lose"}`
+                (rising > 0
+                  ? `. A share is still held for ${rising === 1 ? "1 open Kleros case" : `${rising} open Kleros cases`}, so this rises if ${rising === 1 ? "that guest loses" : "those guests lose"}`
+                  : "") +
+                (came > 0
+                  ? `. A share is still held for ${came === 1 ? "1 guest Kleros ruled came; it goes to them" : `${came} guests Kleros ruled came; each goes to that guest`} once settled`
                   : ""),
               tx: lastSplit ? txUrl(lastSplit.tx) : "",
               block: lastSplit?.block,
@@ -545,7 +555,22 @@ export function GuestsScreen() {
         tx,
         ...(block !== undefined && tx ? { time: timeAt(block) } : {}),
       }));
-    const blob = new Blob([recordCsv([...rows, ...others], steps)], { type: "text/csv" });
+    // a missed deadline emits no event on chain: the record says so itself, so its refunds are explained. Nothing
+    // on chain can follow it in phase 0 (saving, closing and cancelling are refused after it), so it comes last.
+    const missed = info.phase === 0 && now > info.claimDeadline;
+    const allSteps = missed
+      ? [
+          ...steps,
+          {
+            label: "Attendance deadline missed",
+            detail:
+              "The organiser did not close the attendance list by the deadline, so every guest can withdraw their full deposit",
+            tx: "",
+            time: recordTime(Number(info.claimDeadline)),
+          },
+        ]
+      : steps;
+    const blob = new Blob([recordCsv([...rows, ...others], allSteps)], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = recordFileName(info.eventName);
@@ -565,7 +590,10 @@ export function GuestsScreen() {
       .replace(/ł/g, "l")
       .replace(/æ/g, "ae")
       .replace(/œ/g, "oe")
-      .replace(/đ/g, "d");
+      .replace(/đ/g, "d")
+      // a phone or Mac types curly apostrophes and quotes (smart punctuation): they match the straight ones
+      .replace(/[\u2018\u2019\u201A\u201B\u2032\u02BC\u02BB\uFF07`\u00B4]/g, "'")
+      .replace(/[\u201C\u201D\u201E\u201F\u2033\u00AB\u00BB\uFF02]/g, '"');
   const fq = fold(search.trim());
   const hex = q.startsWith("0x") ? q.slice(2) : q;
   // a wallet match needs 0x and at least one more hex character, or 4 hex characters on their own: a name such
@@ -638,6 +666,7 @@ export function GuestsScreen() {
             onRows={luma.add}
             ended={ended}
             beforeEnd={now < info.eventEnd}
+            canTurnAway={open}
           />
         </GlassCard>
       )}

@@ -91,7 +91,8 @@ export const NEXT_STEP: Record<Phase, NextStep> = {
   },
   "List not closed": {
     title: "Close the list",
-    detail: "Add anyone missing, then close the list. Closing starts the 1-day challenge window.",
+    detail:
+      "Add anyone missing, then press “Confirm and close” on the Attendance tab before the deadline. Saving is not enough: if the list is not closed in time, every guest can withdraw their full deposit.",
     tab: "attendance",
     action: "Open Attendance",
   },

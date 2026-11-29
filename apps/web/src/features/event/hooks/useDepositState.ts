@@ -179,6 +179,25 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
     for (const queryKey of [depositsKey(event.contract), moneyKey(event.contract), eventKey(event.contract)])
       void queryClient.invalidateQueries({ queryKey });
   }, [sentOutcome, sentHash, event.contract, queryClient]);
+  // a live deposit can be turned away from the organiser's tab at any block: re-read this wallet's status on each new
+  // block (only the per-wallet read), so a refunded guest is never left with "Copy deposit link" for the next poll
+  const block = chainTime?.blockNumber;
+  const liveDeposit = phase === 0 && money.query.data?.status === 1;
+  useEffect(() => {
+    if (block === undefined || !address || !liveDeposit) return;
+    void queryClient.invalidateQueries({ queryKey: moneyKey(event.contract) });
+  }, [block, address, liveDeposit, event.contract, queryClient]);
+  // the wallet's status changed on chain (turned away, refunded): the deposit logs and the event follow at once,
+  // so the refund's date and link show without waiting for their own poll
+  const guestStatus = money.query.data?.status;
+  const prevStatus = useRef(guestStatus);
+  useEffect(() => {
+    const before = prevStatus.current;
+    prevStatus.current = guestStatus;
+    if (before === undefined || guestStatus === undefined || guestStatus === before) return;
+    for (const queryKey of [depositsKey(event.contract), eventKey(event.contract)])
+      void queryClient.invalidateQueries({ queryKey });
+  }, [guestStatus, event.contract, queryClient]);
   const now = chainTime?.now;
   const windowOver = phase === 1 && !!event.challengeEndsAt && now !== undefined && now > event.challengeEndsAt;
   const challengeOpen = phase === 1 && !!event.challengeEndsAt && now !== undefined && !windowOver;

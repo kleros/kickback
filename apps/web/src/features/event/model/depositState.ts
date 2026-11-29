@@ -88,6 +88,11 @@ export interface GuestState {
   };
   /** An attendee only: the first other guest's Kleros case that is ruled and not settled yet (anyone can settle it). */
   ruledCase?: { wallet: Address; ruling: number };
+  /**
+   * An attendee only: other guests' open Kleros cases with a final "came" ruling, not settled yet. Their held share
+   * goes to that guest, so they can no longer raise the attendees' share. Undefined when unknown.
+   */
+  cameRuled?: number;
 }
 
 /** The contract's appealStatus(staker): the current ruling, the appeal window and what each side pays to appeal. */
@@ -271,6 +276,8 @@ export interface StatusLine {
   link2?: { label: string; href: string };
   /** An inline action the card wires up. */
   action?: { label: string; id: "recheck" };
+  /** The line that explains the amount: a success line above the card replaces the other line, never this one. */
+  keep?: true;
 }
 
 export type DepositAction =
@@ -351,12 +358,19 @@ function organiserLine(input: DepositInput): string {
     return "Payouts have been released. Track them on the organiser page.";
   }
   if (input.phase === 1) {
-    if (input.challengeEndsAt && now <= input.challengeEndsAt)
-      return (input.answerable ?? input.waitingChallenges ?? 0) > 0
-        ? waitingText(input.answerable ?? input.waitingChallenges ?? 0)
-        : input.timeText
-          ? `Challenges are open until ${input.timeText(input.challengeEndsAt)}.`
-          : "Challenges are open for now.";
+    if (input.challengeEndsAt && now <= input.challengeEndsAt) {
+      const waiting = input.answerable ?? input.waitingChallenges ?? 0;
+      if (waiting > 0) return waitingText(waiting);
+      // a case can be ruled while challenges are still open: anyone can settle it now (payouts wait for the window)
+      const ruled = Math.min(input.ruledCases ?? 0, input.openCases ?? 0);
+      if (ruled > 0)
+        return ruled === 1
+          ? "Kleros has ruled on a case: settle it on the organiser page."
+          : `Kleros has ruled on ${ruled} cases: settle them on the organiser page.`;
+      return input.timeText
+        ? `Challenges are open until ${input.timeText(input.challengeEndsAt)}.`
+        : "Challenges are open for now.";
+    }
     if (input.release?.blocked) return waitingText(input.release.pending ?? 1, "still ");
     // settle first, so each ruling's result counts in the split
     const ruled = Math.min(input.ruledCases ?? 0, input.openCases ?? 0);
@@ -479,7 +493,9 @@ export function depositState(input: DepositInput): DepositView {
   const line: StatusLine = href
     ? { text, tone: "pri", link: { label: "Transaction", href } }
     : { text: `${text} Transaction ${ms.hash.slice(0, 6)}…${ms.hash.slice(-4)}.`, tone: "pri" };
-  return { ...view, lines: [line, ...view.lines].slice(0, 2) };
+  // the line that explains the amount stays; the state's generic line gives way
+  const kept = view.lines.find((l) => l.keep);
+  return { ...view, lines: kept ? [line, kept] : [line, ...view.lines].slice(0, 2) };
 }
 
 function depositViewInner(input: DepositInput): DepositView {
@@ -514,14 +530,23 @@ function depositViewInner(input: DepositInput): DepositView {
   const me = wallet.address ? `${wallet.address.slice(0, 6)}…${wallet.address.slice(-4)}` : "";
   // an amount owed to the guest: a shortened figure keeps its "≈", so it never reads as exact
   const owed = (units: bigint, unit?: string) => (unit === "ETH" ? ethText(units) : fmt(units));
-  const awaitingLines: StatusLine[] = [
-    {
-      text: listDue ? `The organiser confirms who came by ${listDue}.` : "Next, the organiser confirms who came.",
-      tone: "pri",
-    },
-    // the organiser adds themselves for free on the Attendance tab: never a paid challenge of their own list
-    { text: input.organiser ? "You can add yourself to the list." : "Left off the list? You can challenge." },
-  ];
+  // a guest the organiser has already saved on the list (before closing it) is told so: never pointed to a challenge
+  const onList = !!input.guest?.attended;
+  const awaitingLines: StatusLine[] = onList
+    ? [
+        { text: "You are on the attendance list.", tone: "pri" },
+        input.organiser
+          ? { text: listDue ? `Close it by ${listDue} on the organiser page.` : "Close it on the organiser page." }
+          : { text: listDue ? `The organiser closes it by ${listDue}.` : "Next, the organiser closes the list." },
+      ]
+    : [
+        {
+          text: listDue ? `The organiser confirms who came by ${listDue}.` : "Next, the organiser confirms who came.",
+          tone: "pri",
+        },
+        // the organiser adds themselves for free on the Attendance tab: never a paid challenge of their own list
+        { text: input.organiser ? "You can add yourself to the list." : "Left off the list? You can challenge." },
+      ];
   // once the event has ended, Luma approval is over: the card keeps the proof and says what comes next
   const done = (tx: Hash, when?: number): DepositView => ({
     key: when === undefined ? "done" : "already",
@@ -705,6 +730,40 @@ function depositViewInner(input: DepositInput): DepositView {
         unit,
       );
     if (input.phase === 2 && guest.attended) {
+      // another guest's case was ruled "did not come" (or not either way) and is not settled yet: settling it first
+      // splits its held share among the attendees, so one claim then pays the higher share (claiming now would
+      // need a second claim, and a second network fee, for the difference). A failed settle falls back to Claim.
+      const open = input.openCases ?? 0;
+      const lost = guest.ruledCase && (guest.ruledCase.ruling === 0 || guest.ruledCase.ruling === 2);
+      const ways = (input.attendeeCount ?? 0) + open - 1;
+      const settleError = errorFor("settle");
+      if (lost && open > 0 && ways > 0 && guest.claimable > 0n && !settleError && !errorFor("claim")) {
+        // the contract's split after the release: the share grows by share / (attendees + cases still open)
+        const share = guest.sharePaid + guest.claimable;
+        const rise = share / BigInt(ways);
+        return switchOr({
+          key: "resolve",
+          label: "Ready to claim",
+          amount: owed(value, unit),
+          unit,
+          lines: [
+            { text: "Kleros has ruled on a case. Settle it first.", tone: "pri" },
+            { text: `Your payout then rises to ${owed(value + rise, unit)} ${unit ?? sym}.` },
+          ],
+          action: "settle",
+          button: "Settle the ruling",
+          disabled: input.busy,
+          foot: null,
+        });
+      }
+      if (settleError)
+        return moneyAction(
+          "claim",
+          "Ready to claim",
+          value,
+          [settleError, { text: "You can claim your payout now." }],
+          unit,
+        );
       // a share held for a Kleros case that was then split among the attendees raises every attendee's share
       const extra = input.heldSplit ?? 0n;
       const splits = Math.max(1, input.heldSplitCount ?? 1);
@@ -721,6 +780,7 @@ function depositViewInner(input: DepositInput): DepositView {
                   splits === 1
                     ? "This extra is a Kleros case's held share, split among attendees."
                     : `This extra is ${splits} Kleros cases' held shares, split among attendees.`,
+                keep: true,
               },
               ...both,
             ]
@@ -732,6 +792,7 @@ function depositViewInner(input: DepositInput): DepositView {
                     splits === 1
                       ? `It includes ${fmt(extra)} ${sym} from a split Kleros case share.`
                       : `It includes ${fmt(extra)} ${sym} from ${splits} split Kleros case shares.`,
+                  keep: true,
                 },
                 ...both,
               ]
@@ -768,16 +829,24 @@ function depositViewInner(input: DepositInput): DepositView {
   // a Kleros case still holds a share: unless Kleros rules that guest came, part of it comes to the attendees
   // a case Kleros has ruled on still holds its share until someone settles it: anyone can, so the attendee can too
   const ruledOther = guest?.ruledCase;
+  // the open cases that can still raise the share: a final "came" ruling sends its held share to that guest
+  const rising = Math.max(0, openCases - Math.min(guest?.cameRuled ?? 0, openCases));
   if (guest && input.phase === 2 && guest.attended && openCases > 0 && ruledOther) {
     const error = errorFor("settle");
     return switchOr({
       key: "resolve",
-      label: "Paid so far",
+      label: rising > 0 ? "Paid so far" : "Paid out",
       amount: owed(guest.sharePaid),
       lines: error
         ? [error]
         : [
-            { text: "Kleros has ruled on a case. Anyone can settle it.", tone: "pri" },
+            {
+              text:
+                ruledOther.ruling === 1
+                  ? "Kleros ruled a guest came. Anyone can settle it."
+                  : "Kleros has ruled on a case. Anyone can settle it.",
+              tone: "pri",
+            },
             ruledOther.ruling === 1
               ? { text: "Then its held share goes to that guest." }
               : { text: "Then its held share is split among attendees." },
@@ -789,20 +858,19 @@ function depositViewInner(input: DepositInput): DepositView {
       shake: error !== undefined,
     });
   }
-  if (guest && input.phase === 2 && guest.attended && openCases > 0)
+  if (guest && input.phase === 2 && guest.attended && rising > 0)
     return readOnly(
       "paid-out",
       "Paid so far",
       [
         {
-          text:
-            openCases === 1 ? "A share is held for a Kleros case." : `Shares are held for ${openCases} Kleros cases.`,
+          text: rising === 1 ? "A share is held for a Kleros case." : `Shares are held for ${rising} Kleros cases.`,
         },
         ...payoutProof,
       ],
       guest.sharePaid,
       undefined,
-      openCases === 1 ? "Waiting for a Kleros case" : "Waiting for Kleros cases",
+      rising === 1 ? "Waiting for a Kleros case" : "Waiting for Kleros cases",
     );
   if (guest && input.phase === 2 && guest.attended)
     return readOnly(

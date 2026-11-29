@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lostRuledCount, projectedShare, shareAfterSettling, unpaidLede } from "../payout";
+import { lostRuledCount, projectedShare, risingCases, shareAfterSettling, unpaidLede } from "../payout";
 
 const fmt = (u: bigint) => `${u} wei`;
 const info = { phase: 1, depositAmount: 10n, stakerCount: 8, attendeeCount: 4, openCases: 1, payoutShare: 0n };
@@ -109,5 +109,37 @@ describe("shareAfterSettling", () => {
         { state: 3, isRuled: true, ruling: 2 },
       ]),
     ).toBe(2);
+  });
+});
+
+describe("unpaidLede: cases that can still raise the share", () => {
+  it("says so far while a case is open and unpaid attendees remain", () => {
+    expect(unpaidLede([{ owed: 16n, partlyPaid: false }], 1, 16n, fmt, 0, 2)).toBe(
+      "Each attendee can claim 16 wei so far on the guest page. You can also send every attendee their share now (you pay the network fee).",
+    );
+    expect(unpaidLede([{ owed: 16n, partlyPaid: false }], 4, 16n, fmt, 0, 1)).toContain("They can claim 16 wei so far");
+    expect(unpaidLede([{ owed: 16n, partlyPaid: false }], 1, 16n, fmt, 0, 0)).not.toContain("so far");
+  });
+  it("calls the share final when the only open case was ruled came", () => {
+    expect(unpaidLede([], 4, 16n, fmt, 0, 1, 0, 1)).toBe(
+      "Each attendee's share is 16 wei. Every attendee has been paid. A share is held for the guest Kleros ruled came until their case is settled; then it goes to them.",
+    );
+    expect(unpaidLede([{ owed: 16n, partlyPaid: false }], 1, 16n, fmt, 0, 1, 0, 1)).not.toContain("so far");
+  });
+  it("still says so far with one case ruled came and one still open", () => {
+    const text = unpaidLede([], 4, 16n, fmt, 0, 2, 0, 1);
+    expect(text).toContain("16 wei so far");
+    expect(text).toContain("a share is held for the other open Kleros case");
+    expect(text).toContain("the guest Kleros ruled came");
+  });
+  it("counts only final came rulings", () => {
+    expect(
+      risingCases(2, [
+        { state: 2, isRuled: true, ruling: 1 },
+        { state: 2, isRuled: true, ruling: 2 },
+      ]),
+    ).toBe(1);
+    expect(risingCases(1, [{ state: 2, isRuled: false, ruling: 1 }])).toBe(1);
+    expect(risingCases(1, [{ state: 2, isRuled: true, ruling: 1 }])).toBe(0);
   });
 });

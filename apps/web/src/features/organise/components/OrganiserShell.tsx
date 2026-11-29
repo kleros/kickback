@@ -75,7 +75,7 @@ export function ShellView({
             refused === "no-contract" ? (
               <p>
                 If this is your wallet address, your events are listed under{" "}
-                <Link href={paths.organise.getHref()} className="kb-link">
+                <Link href={paths.organise.getHref()} className="kb-link kb-tap">
                   Manage your events
                 </Link>
                 .
@@ -83,7 +83,7 @@ export function ShellView({
             ) : refused === "bad-checksum" ? (
               <p>
                 Open the event from{" "}
-                <Link href={paths.organise.getHref()} className="kb-link">
+                <Link href={paths.organise.getHref()} className="kb-link kb-tap">
                   Manage your events
                 </Link>{" "}
                 or from its Luma page.
@@ -91,7 +91,7 @@ export function ShellView({
             ) : refused === "not-address" ? (
               <p>
                 Check that you copied the whole link, or open{" "}
-                <Link href={paths.organise.getHref()} className="kb-link">
+                <Link href={paths.organise.getHref()} className="kb-link kb-tap">
                   Manage your events
                 </Link>
                 .
@@ -99,7 +99,7 @@ export function ShellView({
             ) : (
               <p>
                 Your events are listed under{" "}
-                <Link href={paths.organise.getHref()} className="kb-link">
+                <Link href={paths.organise.getHref()} className="kb-link kb-tap">
                   Manage your events
                 </Link>
                 .
@@ -150,7 +150,7 @@ export function ShellView({
           ) : (
             <p className="og-note" data-testid="not-owner">
               The connected wallet is not this event&apos;s organiser. Switch to the organiser&apos;s wallet, or open{" "}
-              <Link href={paths.organise.getHref()} className="kb-link">
+              <Link href={paths.organise.getHref()} className="kb-link kb-tap">
                 Manage your events
               </Link>{" "}
               to see the events of the connected wallet.

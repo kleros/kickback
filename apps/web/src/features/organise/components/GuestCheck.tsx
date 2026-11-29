@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { presenceEventAbi } from "@kickback/contracts";
+import { presenceEventAbi, presenceFactoryAbi } from "@kickback/contracts";
 import { extractTxHash, normAddress } from "@kickback/core";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -16,6 +16,7 @@ import {
 import { usePublicClient } from "wagmi";
 
 import { DEFAULT_CHAIN_ID } from "@/config/chains";
+import { PROTOCOL } from "@/config/protocol";
 
 import { organiserKey } from "../hooks/useOrganiserEvent";
 import type { WalletRecord } from "../model/record";
@@ -307,8 +308,29 @@ export function GuestCheck({
     if (wallet) {
       setBusy(true);
       try {
-        const status = await liveStatus(wallet as Address);
-        if (latest.current === value) setChecked({ wallet, viaTx: false, live: status });
+        // another event's contract (made by the same factory) is not a wallet either; read alongside the status, so a
+        // slow or failed factory read never holds up a wallet check
+        const [otherEvent, status] = await Promise.all([
+          PROTOCOL && client
+            ? client
+                .readContract({
+                  address: PROTOCOL.factory,
+                  abi: presenceFactoryAbi,
+                  functionName: "isEvent",
+                  args: [wallet as Address],
+                })
+                .catch(() => false)
+            : Promise.resolve(false),
+          liveStatus(wallet as Address),
+        ]);
+        if (latest.current !== value) return;
+        if (otherEvent)
+          return setResult({
+            tone: "warn",
+            title: "Another event's contract, not a wallet",
+            text: "This is another Kickback event's contract, not a guest's wallet. Ask the guest for the link from “Copy deposit link”, or paste the Ethereum address Luma verified.",
+          });
+        setChecked({ wallet, viaTx: false, live: status });
       } catch {
         // the network did not answer: the list read a few seconds ago still counts
         if (latest.current === value) setChecked({ wallet, viaTx: false });

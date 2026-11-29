@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { presenceEventAbi } from "@kickback/contracts";
+import { encodeErrorResult } from "viem";
 
 import { errorText, revertName } from "../src/errorText";
 import { fmtEth, readableUnits } from "../src/text";
@@ -93,5 +95,22 @@ describe("LUMA_URL and lumaLinkProblem", () => {
     // the query is left for lumaLinkProblem to report
     expect(lumaLinkProblem(withHttps("luma.com/abc123?tk=x"))?.kind).toBe("token");
     expect(lumaLinkProblem(withHttps("luma.com/event/manage/evt-x"))?.kind).toBe("manage");
+  });
+});
+
+describe("BadConfig in plain words", () => {
+  const bad = (field: string) =>
+    encodeErrorResult({ abi: presenceEventAbi, errorName: "BadConfig", args: [field] });
+  it("never shows the contract's field name", () => {
+    for (const f of ["eventEnd", "claimDeadline", "depositAmount", "challengePeriod", "matchPeriod", "policyURI"]) {
+      expect(errorText({ data: bad(f) })).not.toContain(f);
+    }
+  });
+  it("explains a passed or too distant end time", () => {
+    expect(errorText({ data: bad("eventEnd") })).toBe(
+      "The event's end time has already passed, or is more than 2 years away. Check the end time and that your device's clock is right.",
+    );
+    expect(errorText({ data: bad("claimDeadline") })).toBe("Choose 7 to 90 days to confirm who came.");
+    expect(errorText({ data: bad("policyURI") })).toBe("One of the event's settings is not valid.");
   });
 });

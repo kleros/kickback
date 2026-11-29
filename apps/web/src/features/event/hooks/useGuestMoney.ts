@@ -70,7 +70,10 @@ export function useGuestMoney(
             : action === "release" || action === "execute"
               ? depositAmount
               : action === "settle"
-                ? (data?.sharePaid ?? 0n)
+                ? // the card's amount: what the attendee can claim, else what they were paid
+                  data && (data.claimable > 0n || data.claimableEth > 0n)
+                  ? claimAmount(data.claimable, data.claimableEth, token)
+                  : (data?.sharePaid ?? 0n)
                 : data && claimAmount(data.claimable, data.claimableEth, token);
     if (!address || !client || amount === undefined) return;
     // challenge money is ETH even in a token event

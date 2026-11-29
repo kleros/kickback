@@ -31,6 +31,7 @@ export function LumaMatch({
   onRows,
   ended = false,
   beforeEnd = false,
+  canTurnAway = false,
 }: {
   /** The event: the last export loaded for it is kept in this browser. */
   contract?: string;
@@ -47,6 +48,8 @@ export function LumaMatch({
   ended?: boolean;
   /** The event's end has not come yet (a cancelled event's Luma registrations still work then). */
   beforeEnd?: boolean;
+  /** Guests can still be turned away (before the start): a deposit with no Luma request can be refunded. */
+  canTurnAway?: boolean;
   /** Called with the parsed rows, so names can be shown next to wallets on this device. */
   onRows?: (rows: readonly LumaMatchRow[]) => void;
 }) {
@@ -98,6 +101,15 @@ export function LumaMatch({
   // a cancelled event before its end: every request still open on Luma (duplicates and turned-away ones too)
   const openMails = mails(rows?.filter((r) => lumaNow(r) !== "declined") ?? []);
   const cancelledEarly = closed === "cancelled" && beforeEnd;
+  // the other way round: deposits whose wallet has no request in this export (Luma is the only place to register)
+  const inExport = new Set((rows ?? []).flatMap((r) => (r.wallet ? [r.wallet.toLowerCase()] : [])));
+  const notOnLuma = rows && !noWalletCol ? booked.filter((w) => !inExport.has(w.toLowerCase())) : [];
+  const SHOWN = 5;
+  const notOnLumaList =
+    notOnLuma
+      .slice(0, SHOWN)
+      .map((w) => shortHex(w))
+      .join(", ") + (notOnLuma.length > SHOWN ? ` and ${notOnLuma.length - SHOWN} more` : "");
   const hadNote = [
     hadAway > 0 && `${hadAway} turned away and refunded`,
     hadBack > 0 &&
@@ -198,6 +210,15 @@ export function LumaMatch({
                 {wronglyIn.length > 0 &&
                   `${wronglyIn.length} approved ${plural(wronglyIn.length, "request has", "requests have")} no deposit (no wallet or never deposited): decline ${plural(wronglyIn.length, "it", "them")} on Luma.`}
               </p>
+              {notOnLuma.length > 0 && (
+                <p className="og-note" data-testid="luma-unmatched">
+                  {`${notOnLuma.length} ${plural(notOnLuma.length, "deposit has", "deposits have")} no Luma request in this export: ${notOnLumaList}. ${
+                    canTurnAway
+                      ? `If ${plural(notOnLuma.length, "this guest did", "these guests did")} not register on Luma, turn them away in All deposits below before the event starts.`
+                      : "Guests can no longer be turned away, so check on Luma that they registered with another wallet."
+                  }`}
+                </p>
+              )}
               {approveMails.length + declineMails.length + wrongMails.length > 0 && (
                 <>
                   <div className="og-actions">
@@ -251,7 +272,16 @@ export function LumaMatch({
                   <span className="og-cell-status">
                     <span
                       className="og-dot"
-                      data-tone={r.dupOf || (closed && r.match === "deposit") ? "warn" : MATCH_TONE[r.match]}
+                      // once the event is over nothing is left to fix: no red or amber dot for a row without a deposit
+                      data-tone={
+                        closed && r.match === "deposit"
+                          ? "warn"
+                          : ended && (r.dupOf || r.match === "none")
+                            ? "end"
+                            : r.dupOf
+                              ? "warn"
+                              : MATCH_TONE[r.match]
+                      }
                       aria-hidden
                     />
                     <span>
