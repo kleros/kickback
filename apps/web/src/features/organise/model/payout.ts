@@ -54,6 +54,34 @@ export const risingCases = (
   challenges: readonly { state: number; isRuled?: boolean; ruling?: number }[],
 ) => Math.max(0, openCases - Math.min(cameRuledCount(challenges), openCases));
 
+/**
+ * The record's note on a share still held after the release: for cases still being decided ("rises if that guest
+ * loses"), for cases already ruled against their guest or left unruled ("rises once settled"), and for cases
+ * Kleros ruled the guest came (that share goes to them). Each part starts with ". ", or is empty.
+ */
+export function heldShareNote(
+  openCases: number,
+  challenges: readonly { state: number; isRuled?: boolean; ruling?: number }[],
+): string {
+  const rising = risingCases(openCases, challenges);
+  const came = openCases - rising;
+  // ruled 0 or 2 and not settled yet: their share is split among the attendees once settled
+  const settling = Math.min(lostRuledCount(challenges), rising);
+  // still with the jurors (or ruled but not recorded yet)
+  const deciding = rising - settling;
+  return (
+    (deciding > 0
+      ? `. A share is still held for ${deciding === 1 ? "1 Kleros case still being decided, so this rises if that guest loses" : `${deciding} Kleros cases still being decided, so this rises for each guest who loses`}`
+      : "") +
+    (settling > 0
+      ? `. A share is still held for ${settling === 1 ? "1 Kleros case already ruled, so this rises once that ruling is settled" : `${settling} Kleros cases already ruled, so this rises as each ruling is settled`}`
+      : "") +
+    (came > 0
+      ? `. A share is still held for ${came === 1 ? "1 guest Kleros ruled came; it goes to them" : `${came} guests Kleros ruled came; each goes to that guest`} once settled`
+      : "")
+  );
+}
+
 const attendeesText = (n: number) => `${n} ${n === 1 ? "attendee" : "attendees"}`;
 const isAre = (n: number) => (n === 1 ? "is" : "are");
 

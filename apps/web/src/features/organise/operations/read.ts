@@ -37,6 +37,11 @@ export interface OrganiserState {
    */
   refundRefused: Address[];
   /**
+   * Turned-away guests whose wallet refused the refund sent when they were turned away: it is still waiting for them
+   * (owed > 0; a turned-away wallet never earns a share, so anything owed to it is that refund).
+   */
+  turnedAwayOwed: Address[];
+  /**
    * Challenges, oldest first; a case with Kleros carries whether it is ruled, and the ruling, and while it is not
    * final, the jurors' current ruling and its appeal window.
    */
@@ -127,10 +132,13 @@ export async function readOrganiser(client: PublicClient, contract: string): Pro
   // a refund pushed to a wallet that refused it stays owed to that (already Refunded) wallet
   const refundPhase = event.phase === 3 || (event.phase === 0 && Number(block.timestamp) > event.claimDeadline);
   const refunded = refundPhase ? stakers.filter((_, i) => Number(statuses[i]) === 3) : [];
-  const refundOwed = await Promise.all(
-    refunded.map((a) => client.readContract({ ...c, functionName: "owed", args: [a] })),
-  );
+  const rejected = stakers.filter((_, i) => Number(statuses[i]) === 2);
+  const [refundOwed, rejectedOwed] = await Promise.all([
+    Promise.all(refunded.map((a) => client.readContract({ ...c, functionName: "owed", args: [a] }))),
+    Promise.all(rejected.map((a) => client.readContract({ ...c, functionName: "owed", args: [a] }))),
+  ]);
   const refundRefused = refunded.filter((_, i) => refundOwed[i]! > 0n);
+  const turnedAwayOwed = rejected.filter((_, i) => rejectedOwed[i]! > 0n);
   const unpaid =
     event.phase === 2
       ? attendees.flatMap((wallet, i) =>
@@ -158,6 +166,7 @@ export async function readOrganiser(client: PublicClient, contract: string): Pro
     sharePaid,
     refused,
     refundRefused,
+    turnedAwayOwed,
     challenges,
   };
 }

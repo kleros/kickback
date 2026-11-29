@@ -158,6 +158,30 @@ describe("useSentTx", () => {
     );
   });
 
+  it("stays mined when the nonce lookup finishes after the receipt", async () => {
+    const { useSend, useSentTx, client, wrapper } = await load("hardhat");
+    let finishLookup!: (tx: { nonce: number }) => void;
+    client.getTransaction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishLookup = resolve;
+        }),
+    );
+    const watcher = renderHook(() => useSentTx(EVENT), { wrapper });
+    await vi.waitFor(() => expect(watcher.result.current.data).toBeNull());
+    const seen: (string | undefined)[] = [];
+    const sender = renderHook(() => useSend({ record: true }), { wrapper });
+    await act(() => sender.result.current.mutateAsync(deposit));
+    await vi.waitFor(() => expect(watcher.result.current.data?.outcome).toBe("mined"));
+    await act(async () => {
+      finishLookup({ nonce: 0 });
+      await new Promise((r) => setTimeout(r, 20));
+      seen.push(watcher.result.current.data?.outcome);
+    });
+    expect(seen).toEqual(["mined"]);
+    expect(watcher.result.current.data).toMatchObject({ record: { hash: HASH }, outcome: "mined" });
+  });
+
   it("starts watching a newly saved send and stays pending after receipt waiting times out", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { useSend, useSentTx, useSendBusy, client, wrapper } = await load("hardhat");

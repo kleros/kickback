@@ -410,10 +410,31 @@ describe("depositState: round 2 fixes", () => {
     });
     expect(view.action).toBe("settle");
     expect(view.button).toBe("Settle the ruling");
+    // the card names the case it settles
     expect(view.lines.map((l) => l.text)).toEqual([
-      "Kleros has ruled on a case. Anyone can settle it.",
-      "Then its held share is split among attendees.",
+      "Kleros ruled on a case (0x0000…00ee).",
+      "Settling splits its share among attendees.",
     ]);
+    expect(view.foot).toBe("Anyone can settle it.");
+    const named = depositState({
+      ...b,
+      phase: 2,
+      openCases: 1,
+      evidenceUrl: (id) => `https://resolve.kleros.io/cases/${id}`,
+      guest: {
+        ...guest({ attended: true, sharePaid: 1n }),
+        ruledCase: {
+          wallet: "0x00000000000000000000000000000000000000ee",
+          ruling: 2,
+          arbitratorDisputeID: 1000n,
+          localDisputeID: 7n,
+        },
+      },
+    });
+    expect(named.lines[0]).toMatchObject({
+      text: "Kleros ruled on case 1000 (0x0000…00ee).",
+      linkIn: { label: "case 1000", href: "https://resolve.kleros.io/cases/7" },
+    });
   });
 
   it("an organiser who deposited keeps the guest views for their own money", () => {
@@ -562,7 +583,7 @@ describe("depositState, round 7 fixes", () => {
     expect(view.action).toBe("settle");
     expect(view.button).toBe("Settle the ruling");
     expect(view.lines.map((l) => l.text)).toEqual([
-      "Kleros has ruled on a case. Anyone can settle it.",
+      "Kleros ruled on a case (0x4a8F…2c1E).",
       "Settle it first so it counts in the split.",
     ]);
     // none ruled: the release as before
@@ -758,16 +779,15 @@ describe("depositState: round 9 fixes", () => {
         guest: { ...c.guest!, claimable: share, ruledCase: { wallet: OTHER, ruling } },
         ...over,
       });
-    it.each([2, 0])("ruling %i: settle first, with the higher payout", (ruling) => {
+    it.each([2, 0])("ruling %i: claim now, or settle first for the higher payout", (ruling) => {
       const view = withRuling(ruling);
-      expect(view.action).toBe("settle");
-      expect(view.button).toBe("Settle the ruling");
+      // never a toll on the guest's own money: Claim stays the button, settling is an inline option
+      expect(view.action).toBe("claim");
+      expect(view.button).toBe("Claim");
       expect(view.label).toBe("Ready to claim");
       // 0.0125 + 0.0125 / (2 attendees + 1 case still open) = 0.016667
-      expect(texts(view)).toEqual([
-        "Kleros has ruled on a case. Settle it first.",
-        "Your payout then rises to ≈0.016667 ETH.",
-      ]);
+      expect(texts(view)[0]).toBe("Kleros ruled on a case (0x0000…00ee).");
+      expect(view.lines[1]?.action).toEqual({ label: "Settle it first to get ≈0.016667 ETH", id: "settle" });
     });
     it("ruling 1 (came): the plain claim", () => {
       const view = withRuling(1);
@@ -791,7 +811,10 @@ describe("depositState: round 9 fixes", () => {
         guest: { ...p.guest!, ruledCase: { wallet: OTHER, ruling: 1 }, cameRuled: 1 },
       });
       expect(view.label).toBe("Paid out");
-      expect(texts(view)[0]).toBe("Kleros ruled a guest came. Anyone can settle it.");
+      expect(texts(view)).toEqual([
+        "Kleros ruled on a case (0x0000…00ee).",
+        "It says they came: their share goes to them.",
+      ]);
     });
     it("still paid so far with another case open", () => {
       const view = depositState({
@@ -865,8 +888,22 @@ describe("depositState: round 10 fixes", () => {
         finishedAt: s.wallNow,
       },
     });
-    expect(settled.action).toBe("settle");
-    expect(texts(settled)).toEqual(["Kleros case settled.", "Settle another case to get ≈0.016667 ETH."]);
+    expect(settled.action).toBe("claim");
+    // the next ruled case takes the line under the success line
+    expect(texts(settled)[0]).toBe("Kleros case settled.");
+    expect(settled.lines[1]?.action).toEqual({ label: "Also settle case 1713 (0x0000…00ee)", id: "settle" });
+    const named = depositState({
+      ...s,
+      moneySend: {
+        account: s.wallet.address,
+        action: "settle",
+        status: "success",
+        hash: HASH10,
+        finishedAt: s.wallNow,
+        settledCase: { wallet: "0x00000000000000000000000000000000000000dd", arbitratorDisputeID: 1712n },
+      },
+    });
+    expect(texts(named)[0]).toBe("Case 1712 (0x0000…00dd) settled.");
     const released = depositState({
       ...s,
       moneySend: {
@@ -877,12 +914,12 @@ describe("depositState: round 10 fixes", () => {
         finishedAt: s.wallNow,
       },
     });
-    expect(texts(released)).toEqual(["Payouts released.", "Settle a ruled case to get ≈0.016667 ETH."]);
+    expect(texts(released)[0]).toBe("Payouts released.");
+    expect(released.lines[1]?.action?.label).toBe("Also settle case 1713 (0x0000…00ee)");
     // without a success line, the two usual lines
-    expect(texts(depositState(s))).toEqual([
-      "Kleros has ruled on a case. Settle it first.",
-      "Your payout then rises to ≈0.016667 ETH.",
-    ]);
+    const plain = depositState(s);
+    expect(texts(plain)[0]).toBe("Kleros ruled on case 1713 (0x0000…00ee).");
+    expect(plain.lines[1]?.action?.label).toBe("Settle it first to get ≈0.016667 ETH");
   });
 
   it("a claim while Kleros cases still hold shares says the payout can still rise", () => {
@@ -1235,14 +1272,14 @@ describe("depositState: round 12 fixes", () => {
       guest: { ...c.guest!, sharePaid: share, claimable: share, ruledCase: { wallet: OTHER, ruling: 2 } },
     });
     // 0.0125 + 0.0125 / 3 = 0.016667, not 0.0125 + 0.025 / 3
-    expect(texts(view)[1]).toBe("Your payout then rises to ≈0.016667 ETH.");
+    expect(view.lines[1]?.action?.label).toBe("Settle it first to get ≈0.016667 ETH");
     const unknown = depositState({
       ...c,
       openCases: 2,
       attendeeCount: 2,
       guest: { ...c.guest!, claimable: share, ruledCase: { wallet: OTHER, ruling: 2 } },
     });
-    expect(texts(unknown)[1]).toBe("Your payout then rises.");
+    expect(unknown.lines[1]?.action?.label).toBe("Settle it first to raise this");
   });
 
   it("a pending token approval kept under the event locks the card instead of offering Allow again", () => {
@@ -1256,5 +1293,47 @@ describe("depositState: round 12 fixes", () => {
     });
     expect(view.key).toBe("earlier");
     expect(view.action).toBe("none");
+  });
+});
+
+describe("depositState: a refund the wallet refused", () => {
+  const texts = (v: ReturnType<typeof depositState>) => v.lines.map((l) => l.text);
+  const b = baseInput();
+  const owedTo = (status: number, phase: number, over: Partial<DepositInput> = {}) =>
+    depositState({
+      ...b,
+      phase,
+      ...over,
+      guest: {
+        status,
+        attended: false,
+        claimable: b.amount,
+        claimableEth: 0n,
+        sharePaid: 0n,
+        challenge: { state: 0, matchEndsAt: 0, arbitratorDisputeID: 0n, deposit: 0n, localDisputeID: 0n },
+      },
+    });
+  it("a turned-away guest is told so, with a claim for the refund", () => {
+    const view = owedTo(2, 0);
+    expect(view.label).toBe("Turned away");
+    expect(view.action).toBe("claim");
+    expect(view.button).toBe("Claim my refund");
+    expect(texts(view)).toEqual(["The organiser turned you away.", "Your wallet refused the refund. Claim it below."]);
+    expect(view.foot).toBe("This wallet cannot deposit again.");
+  });
+  it.each([2, 3])("still a turned-away card in phase %i", (phase) => {
+    const view = owedTo(2, phase, { chainNow: b.eventEnd + 60 });
+    expect(view.label).toBe("Turned away");
+    expect(view.button).toBe("Claim my refund");
+    expect(view.foot).toBeNull();
+  });
+  it("a refund sent after a missed deadline that the wallet refused", () => {
+    const view = owedTo(3, 0, { chainNow: b.eventEnd + 60, claimDeadline: b.eventEnd + 30 });
+    expect(view.label).toBe("Deposit available");
+    expect(view.action).toBe("withdraw");
+    expect(texts(view)).toEqual([
+      "Attendance was not confirmed in time.",
+      "Your wallet refused the refund. Withdraw it below.",
+    ]);
   });
 });

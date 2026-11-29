@@ -89,7 +89,7 @@ export interface GuestState {
     appeal?: AppealInfo;
   };
   /** An attendee only: the first other guest's Kleros case that is ruled and not settled yet (anyone can settle it). */
-  ruledCase?: { wallet: Address; ruling: number };
+  ruledCase?: { wallet: Address; ruling: number; arbitratorDisputeID?: bigint; localDisputeID?: bigint };
   /**
    * An attendee only: other guests' open Kleros cases with a final "came" ruling, not settled yet. Their held share
    * goes to that guest, so they can no longer raise the attendees' share. Undefined when unknown.
@@ -165,6 +165,8 @@ export interface DepositInput {
     hash?: Hash;
     /** Date.now() when the send confirmed: its success line shows for a few minutes after. */
     finishedAt?: number;
+    /** A "settle": the case it settled (the card's next ruled case is another one by then). */
+    settledCase?: { wallet: Address; arbitratorDisputeID?: bigint };
   };
   /** Phase 1 after the challenge window: whether payouts can be released now, and with which expired challenges. */
   release?: {
@@ -288,8 +290,10 @@ export interface StatusLine {
   link?: { label: string; href: string };
   /** A second link after the first ("Deposit · Refund transaction"). */
   link2?: { label: string; href: string };
+  /** Part of the text itself as a link (`label` is a piece of `text`): "Kleros ruled on case 1712 (0x…)." */
+  linkIn?: { label: string; href: string };
   /** An inline action the card wires up. */
-  action?: { label: string; id: "recheck" };
+  action?: { label: string; id: "recheck" | "settle" };
   /** The line that explains the amount: a success line above the card replaces the other line, never this one. */
   keep?: true;
 }
@@ -499,6 +503,8 @@ export const isLive = (input: Pick<DepositInput, "phase" | "eventStart" | "event
 /** How long a finished release, settle or ruling stays noted on the card. */
 const SUCCESS_LINE_MS = 5 * 60_000;
 
+const shortWallet = (w: string) => `${w.slice(0, 6)}…${w.slice(-4)}`;
+
 /**
  * The card for the connected wallet. A release, settle or ruling the wallet just sent from this card is noted in a
  * short line with its transaction, above the next state's first line (two lines, so the card keeps its height).
@@ -519,7 +525,9 @@ export function depositState(input: DepositInput): DepositView {
       : ms.action === "execute"
         ? "Ruling recorded."
         : ms.action === "settle"
-          ? "Kleros case settled."
+          ? ms.settledCase
+            ? `${ms.settledCase.arbitratorDisputeID !== undefined ? `Case ${ms.settledCase.arbitratorDisputeID}` : "Kleros case"} (${shortWallet(ms.settledCase.wallet)}) settled.`
+            : "Kleros case settled."
           : ms.joins
             ? "You joined the list."
             : "Ruling settled.";
@@ -539,6 +547,23 @@ function depositViewInner(input: DepositInput): DepositView {
   const fmt = (units: bigint) => unitsText(units, asset.decimals);
   const timeText = input.timeText ?? input.dayText;
   const recheck = { label: "Check again", id: "recheck" as const };
+  // another guest's ruled Kleros case, named so whoever settles it knows which one: "case 1712 (0x90F7…b906)",
+  // the case number linking to its page
+  const ruledName = (rc: NonNullable<GuestState["ruledCase"]>) =>
+    `${rc.arbitratorDisputeID !== undefined ? `case ${rc.arbitratorDisputeID}` : "a case"} (${shortWallet(rc.wallet)})`;
+  const ruledHref = (rc: NonNullable<GuestState["ruledCase"]>) =>
+    (rc.localDisputeID !== undefined ? input.evidenceUrl?.(rc.localDisputeID) : undefined) ??
+    (rc.arbitratorDisputeID !== undefined ? input.caseUrl?.(rc.arbitratorDisputeID) : undefined);
+  const ruledLine = (rc: NonNullable<GuestState["ruledCase"]>, extra: Omit<StatusLine, "text">): StatusLine => {
+    const href = ruledHref(rc);
+    return {
+      text: `Kleros ruled on ${ruledName(rc)}.`,
+      ...(href && rc.arbitratorDisputeID !== undefined
+        ? { linkIn: { label: `case ${rc.arbitratorDisputeID}`, href } }
+        : {}),
+      ...extra,
+    };
+  };
   // after the challenge window: late challenges still inside their answer time hold the release until then
   const r = input.release;
   const waitingLine =
@@ -718,6 +743,8 @@ function depositViewInner(input: DepositInput): DepositView {
     value: bigint,
     lines: StatusLine[],
     unit?: string,
+    button?: string,
+    foot: string | null = null,
   ): DepositView =>
     switchOr({
       key,
@@ -726,9 +753,9 @@ function depositViewInner(input: DepositInput): DepositView {
       label,
       lines: [errorFor("claim") ?? errorFor("withdraw") ?? lines].flat(),
       action: key,
-      button: key === "claim" ? "Claim" : "Withdraw my deposit",
+      button: button ?? (key === "claim" ? "Claim" : "Withdraw my deposit"),
       disabled: input.busy,
-      foot: null,
+      foot,
     });
 
   if (connected && moneySend?.status === "pending") {
@@ -798,6 +825,23 @@ function depositViewInner(input: DepositInput): DepositView {
       guest.claimable > 0n && guest.claimableEth > 0n && isToken
         ? [{ text: `Plus ${ethText(guest.claimableEth)} ETH from your challenge.` }]
         : [];
+    // turned away, but the wallet refused the refund: it waits here (a turned-away wallet never earns a share)
+    if (guest.status === 2)
+      return moneyAction(
+        "claim",
+        "Turned away",
+        value,
+        [
+          { text: "The organiser turned you away." },
+          { text: "Your wallet refused the refund. Claim it below." },
+          ...both,
+        ],
+        unit,
+        "Claim my refund",
+        depositsOpen(input.phase, input.eventEnd, input.chainNow) || input.chainNow === undefined
+          ? "This wallet cannot deposit again."
+          : null,
+      );
     if (input.phase === 3)
       return moneyAction(
         "withdraw",
@@ -814,6 +858,18 @@ function depositViewInner(input: DepositInput): DepositView {
         [{ text: "Attendance was not confirmed in time." }, { text: "Withdraw your full deposit below." }],
         unit,
       );
+    // a refund someone sent after the missed deadline that this wallet refused: it waits here
+    if (input.phase === 0 && guest.status === 3)
+      return moneyAction(
+        "withdraw",
+        "Deposit available",
+        value,
+        [
+          { text: "Attendance was not confirmed in time." },
+          { text: "Your wallet refused the refund. Withdraw it below." },
+        ],
+        unit,
+      );
     if (input.phase === 2 && guest.attended) {
       // another guest's case was ruled "did not come" (or not either way) and is not settled yet: settling it first
       // splits its held share among the attendees, so one claim then pays the higher share (claiming now would
@@ -827,28 +883,29 @@ function depositViewInner(input: DepositInput): DepositView {
         // it); sharePaid + claimable would count a refused (owed) payment twice. Unknown share: no figure.
         const rise = input.payoutShare !== undefined ? input.payoutShare / BigInt(ways) : undefined;
         const riseText = rise !== undefined ? `${owed(value + rise, unit)} ${unit ?? sym}` : undefined;
-        // just after a settle, this is a second case: say so, with what settling it brings
-        const another = input.moneySend?.status === "success" && input.moneySend.action === "settle";
-        return switchOr({
-          key: "resolve",
-          label: "Ready to claim",
-          amount: owed(value, unit),
-          unit,
-          lines: [
-            { text: "Kleros has ruled on a case. Settle it first.", tone: "pri" },
-            { text: riseText ? `Your payout then rises to ${riseText}.` : "Your payout then rises." },
-          ],
-          afterSuccess: {
-            text: riseText
-              ? `Settle ${another ? "another" : "a ruled"} case to get ${riseText}.`
-              : `Settle ${another ? "another" : "a ruled"} case to raise your payout.`,
-            tone: "pri",
-          },
-          action: "settle",
-          button: "Settle the ruling",
-          disabled: input.busy,
-          foot: null,
-        });
+        // Claim stays the button: settling someone else's case first is advice, never a toll on the guest's money.
+        // The case is named (with its page), and settling it is an inline option under it.
+        const rc = guest.ruledCase!;
+        return {
+          ...moneyAction(
+            "claim",
+            "Ready to claim",
+            value,
+            [
+              ruledLine(rc, { tone: "pri" }),
+              {
+                text: "",
+                action: {
+                  label: riseText ? `Settle it first to get ${riseText}` : "Settle it first to raise this",
+                  id: "settle",
+                },
+              },
+            ],
+            unit,
+          ),
+          // just after a settle (or a release), the next ruled case takes the line under the success line
+          afterSuccess: { text: "", action: { label: `Also settle ${ruledName(rc)}`, id: "settle" } },
+        };
       }
       if (settleError)
         return moneyAction(
@@ -951,21 +1008,15 @@ function depositViewInner(input: DepositInput): DepositView {
       lines: error
         ? [error]
         : [
-            {
-              text:
-                ruledOther.ruling === 1
-                  ? "Kleros ruled a guest came. Anyone can settle it."
-                  : "Kleros has ruled on a case. Anyone can settle it.",
-              tone: "pri",
-            },
+            ruledLine(ruledOther, { tone: "pri" }),
             ruledOther.ruling === 1
-              ? { text: "Then its held share goes to that guest." }
-              : { text: "Then its held share is split among attendees." },
+              ? { text: "It says they came: their share goes to them." }
+              : { text: "Settling splits its share among attendees." },
           ],
       action: "settle",
       button: "Settle the ruling",
       disabled: input.busy,
-      foot: null,
+      foot: "Anyone can settle it.",
       shake: error !== undefined,
     });
   }
@@ -1160,10 +1211,7 @@ function depositViewInner(input: DepositInput): DepositView {
           amount: amt,
           lines: error
             ? [error]
-            : [
-                { text: "Kleros has ruled on a case. Anyone can settle it.", tone: "pri" },
-                { text: "Settle it first so it counts in the split." },
-              ],
+            : [ruledLine(guest.ruledCase, { tone: "pri" }), { text: "Settle it first so it counts in the split." }],
           action: "settle",
           button: "Settle the ruling",
           disabled: input.busy,

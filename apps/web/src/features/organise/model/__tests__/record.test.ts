@@ -126,6 +126,49 @@ describe("foldRecord: what each payment was for", () => {
   });
 });
 
+describe("foldRecord: an unanswered challenge, and a recorded Kleros ruling", () => {
+  const C = "0x00000000000000000000000000000000000000cC" as const;
+  const ORG = "0x0000000000000000000000000000000000000001" as const;
+  const hash = (n: number) => `0x${n.toString(16).padStart(64, "0")}`;
+  it("a guest who joins the list themselves is not credited to the release", () => {
+    const r = foldRecord(
+      [
+        log("Challenged", 2, { staker: A, deposit: 15n }),
+        log("Challenged", 3, { staker: B, deposit: 15n }),
+        log("AttendeeAdded", 4, { attendee: A }),
+        log("ChallengeResolved", 4, { staker: A, attended: true, ruling: 1n }),
+        log("AttendeeAdded", 5, { attendee: B }),
+        log("ChallengeResolved", 5, { staker: B, attended: true, ruling: 1n }),
+        log("PayoutsReleased", 5, { share: 15n }),
+      ],
+      new Map([
+        [hash(4), { from: A, fn: "resolveChallenge" }],
+        [hash(5), { from: ORG, fn: "releasePayouts" }],
+      ]),
+    );
+    expect(r.wallets.get(A.toLowerCase())?.challenge?.answer).toMatchObject({ kind: "joined", by: A });
+    expect(r.wallets.get(B.toLowerCase())?.challenge?.answer).toMatchObject({ kind: "unanswered" });
+  });
+  it("puts the transaction that recorded a ruling on its case", () => {
+    const r = foldRecord(
+      [
+        log("Challenged", 2, { staker: C, deposit: 15n }),
+        log("ChallengeMatched", 3, { staker: C, matcher: ORG, arbitratorDisputeID: 1004n }),
+        log("ChallengeResolved", 7, { staker: C, attended: true, ruling: 1n }),
+      ],
+      new Map([[hash(6), { from: B }]]),
+      [
+        { tx: hash(6) as `0x${string}`, block: 6n, disputeID: 1004n, ruling: 1 },
+        // another app's case on the shared resolver
+        { tx: hash(6) as `0x${string}`, block: 6n, disputeID: 999n, ruling: 2 },
+      ],
+    );
+    const c = r.wallets.get(C.toLowerCase())!.challenge!;
+    expect(c.ruled).toMatchObject({ tx: hash(6), block: 6n, by: B, ruling: 1 });
+    expect(recordBlocks(r)).toContain(6n);
+  });
+});
+
 describe("foldRecord: who was put on the list, and how", () => {
   const C = "0x00000000000000000000000000000000000000cC" as const;
   const D = "0x00000000000000000000000000000000000000dD" as const;
@@ -166,10 +209,10 @@ describe("recordCsv", () => {
     );
     const lines = csv.trim().split("\n");
     expect(lines[0]).toBe(
-      "Name,Wallet,Status,Deposit,Deposit transaction,Put on the list transaction,Refunded,Paid out,Payment transactions,Challenge fee paid,Challenge transaction,Answer,Answer transaction,Ruling,Settled transaction,Kleros fee paid,Sent to Kleros transactions,Challenge money back,Challenge money transactions,Notes,Time,Event transaction",
+      "Name,Wallet,Status,Deposit,Deposit transaction,Put on the list transaction,Refunded,Paid out,Payment transactions,Challenge fee paid,Challenge transaction,Answer,Answer transaction,Ruling,Ruling transaction,Settled transaction,Kleros fee paid,Sent to Kleros transactions,Challenge money back,Challenge money transactions,Notes,Time,Event transaction",
     );
-    expect(lines[1]).toBe(`"Ann, B",${A},Came,0.01 ETH,,,,0.02 ETH,t1 | t2,,,,,,,,,,,,,`);
-    expect(lines[2]).toBe("Payouts released,,Each attendee's share: 0.02 ETH,,,,,,,,,,,,,,,,,,,t3");
+    expect(lines[1]).toBe(`"Ann, B",${A},Came,0.01 ETH,,,,0.02 ETH,t1 | t2,,,,,,,,,,,,,,`);
+    expect(lines[2]).toBe("Payouts released,,Each attendee's share: 0.02 ETH,,,,,,,,,,,,,,,,,,,,t3");
     // a wallet that sent a case to Kleros: its fee and transaction under their own headers, not the challenge's
     const matcher = recordCsv([{ wallet: B, klerosFee: "0.03 ETH", klerosTxs: "t4" }], [])
       .trim()

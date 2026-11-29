@@ -25,7 +25,11 @@ export function guestStatus(
   pay?: { sharePaid?: bigint; payoutShare: bigint; refused?: boolean; openCases?: number },
   /** The chain's time, unix seconds: an unanswered challenge past its answer time is added at the release. */
   now?: number,
+  /** A turned-away or refunded guest whose wallet refused the refund: it is still waiting for them (owed > 0). */
+  refundOwed?: boolean,
 ): { text: string; tone: "ok" | "warn" | "end" } {
+  if (refundOwed && row.status === 2) return { text: "Turned away · refund claimable", tone: "warn" };
+  if (refundOwed && row.status === 3) return { text: "Refund refused · can withdraw", tone: "warn" };
   if (row.status !== 1) return { text: STATUS[row.status] ?? "Unknown", tone: TONE[row.status] ?? "end" };
   if (refundable) return { text: "Can withdraw deposit", tone: "warn" };
   if (phase === 0) return { text: row.attended ? "On the list" : "Deposited", tone: "ok" };

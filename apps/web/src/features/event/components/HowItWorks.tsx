@@ -244,7 +244,7 @@ function SplitFigure({ example }: { example: ShareExample }) {
   const caseWord = (n: number) => (n === 1 ? "case" : "cases");
   const heldParts = [
     deciding > 0 &&
-      `One share is held for ${deciding === 1 ? (example.held === 1 ? "the open Kleros case" : "the case still with Kleros jurors") : `each of the ${deciding} cases still with Kleros jurors`} until ${deciding === 1 ? "it is" : "they are"} decided.`,
+      `One share is held for ${deciding === 1 ? (example.held === 1 ? "the open Kleros case" : "the case still with Kleros") : `each of the ${deciding} cases still with Kleros`} until ${deciding === 1 ? "it is" : "they are"} decided.`,
     ruled > 0 &&
       `Kleros has ruled on ${ruled === 1 ? "1 case" : `${ruled} cases`}; ${ruled === 1 ? "its share is" : "their shares are"} released once someone settles ${ruled === 1 ? "it" : "them"}.`,
   ].filter((x): x is string => !!x);
@@ -486,7 +486,7 @@ function ListPanel({
   const casesText = (n: number) => (n === 1 ? "One case is" : `${n} cases are`);
   const openText = [
     deciding > 0 &&
-      ` ${casesText(deciding)} still with Kleros jurors${phase === 2 ? `; a share is held until ${deciding === 1 ? "it is" : "they are"} decided` : ""}.`,
+      ` ${casesText(deciding)} still with Kleros${phase === 2 ? `; a share is held until ${deciding === 1 ? "it is" : "they are"} decided` : ""}.`,
     ruled > 0 &&
       ` Kleros has ruled on ${ruled === 1 ? "1 case" : `${ruled} cases`}; ${phase === 2 ? `${ruled === 1 ? "its share is" : "their shares are"} released` : `${ruled === 1 ? "the result counts" : "the results count"}`} once someone settles ${ruled === 1 ? "it" : "them"}.`,
   ]

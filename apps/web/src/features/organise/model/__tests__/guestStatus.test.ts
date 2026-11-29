@@ -81,4 +81,15 @@ describe("guestStatus", () => {
     );
     expect(guestStatus(row(2), 2, false).text).toBe("Did not come (challenge lost at Kleros) · deposit shared");
   });
+
+  it("says when a turned-away or refunded guest's refund was refused and is still claimable", () => {
+    const row = (status: number): GuestRow => ({ wallet: W, status, attended: false });
+    expect(guestStatus(row(2), 0, false).text).toBe("Turned away");
+    expect(guestStatus(row(2), 0, false, undefined, 0, true)).toEqual({
+      text: "Turned away · refund claimable",
+      tone: "warn",
+    });
+    expect(guestStatus(row(3), 3, true).text).toBe("Refunded");
+    expect(guestStatus(row(3), 3, true, undefined, 0, true).text).toBe("Refund refused · can withdraw");
+  });
 });

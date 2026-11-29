@@ -38,32 +38,71 @@ describe("phaseOf", () => {
 describe("payoutsReadyStep", () => {
   const fmt = (u: bigint) => `${u} wei`;
   it("mentions the no-shows' share only when there are no-shows", () => {
-    const none = payoutsReadyStep({ openCases: 0, readyToSettle: 0, share: 10n, deposit: 10n, fmt });
+    const none = payoutsReadyStep({ openCases: 0, readyToSettle: 0, withJurors: 0, share: 10n, deposit: 10n, fmt });
     expect(none.title).toBe("Release payouts");
     expect(none.detail).toBe(
       "The challenge window is over. Release payouts on the Payout tab: every attendee gets their 10 wei deposit back.",
     );
     expect(none.detail).not.toContain("no-shows");
-    const some = payoutsReadyStep({ openCases: 0, readyToSettle: 0, share: 15n, deposit: 10n, fmt });
+    const some = payoutsReadyStep({ openCases: 0, readyToSettle: 0, withJurors: 0, share: 15n, deposit: 10n, fmt });
     expect(some.detail).toContain(
       "each attendee gets 15 wei, their deposit back plus a share of the no-shows' deposits.",
     );
   });
 
   it("asks to settle ruled cases before the release, and says a share is held for the rest", () => {
-    const two = payoutsReadyStep({ openCases: 3, readyToSettle: 2, share: 10n, deposit: 10n, fmt });
+    const two = payoutsReadyStep({ openCases: 3, readyToSettle: 2, withJurors: 1, share: 10n, deposit: 10n, fmt });
     expect(two.title).toBe("Settle the rulings, then release payouts");
     expect(two.detail).toBe(
-      "2 Kleros rulings are ready to settle on the Payout tab. Settle them first so their results count in the split, then release payouts. 1 case is still with Kleros: a share will be held for it until the jurors rule.",
+      "2 Kleros rulings are ready to settle on the Payout tab. Settle them first so their results count in the split, then release payouts. 1 case is still with Kleros jurors: a share will be held for it until they rule.",
     );
-    const one = payoutsReadyStep({ openCases: 1, readyToSettle: 1, share: 10n, deposit: 10n, fmt });
+    const one = payoutsReadyStep({ openCases: 1, readyToSettle: 1, withJurors: 0, share: 10n, deposit: 10n, fmt });
     expect(one.title).toBe("Settle the ruling, then release payouts");
     expect(one.detail).toContain("Settle it first so its result counts in the split");
-    const deciding = payoutsReadyStep({ openCases: 2, readyToSettle: 0, share: 10n, deposit: 10n, fmt });
+    const deciding = payoutsReadyStep({ openCases: 2, readyToSettle: 0, withJurors: 2, share: 10n, deposit: 10n, fmt });
     expect(deciding.title).toBe("Release payouts");
     expect(deciding.detail).toContain(
-      "2 cases are still with Kleros: a share will be held for each until the jurors rule.",
+      "2 cases are still with Kleros jurors: a share will be held for each until they rule.",
     );
+  });
+
+  it("asks to record a final ruling first, and never calls a ruled case still with the jurors", () => {
+    const rec = payoutsReadyStep({
+      openCases: 3,
+      readyToSettle: 2,
+      toRecord: 1,
+      withJurors: 0,
+      share: 10n,
+      deposit: 10n,
+      fmt,
+    });
+    expect(rec.title).toBe("Settle the rulings, then release payouts");
+    expect(rec.detail).toContain(
+      "1 Kleros ruling is final but not yet recorded: record it on the Payout tab and settle it so its result counts in the split, then release payouts.",
+    );
+    expect(rec.detail).not.toContain("still with Kleros");
+    const only = payoutsReadyStep({
+      openCases: 1,
+      readyToSettle: 0,
+      toRecord: 1,
+      withJurors: 0,
+      share: 10n,
+      deposit: 10n,
+      fmt,
+    });
+    expect(only.title).toBe("Record the ruling, then release payouts");
+    expect(only.detail).not.toContain("The challenge window is over.");
+    const over = payoutsReadyStep({
+      openCases: 2,
+      readyToSettle: 0,
+      appealText: "The appeal time has ended for 1 case; settle it once Kleros records the ruling.",
+      withJurors: 1,
+      share: 10n,
+      deposit: 10n,
+      fmt,
+    });
+    expect(over.detail).toContain("The appeal time has ended for 1 case; settle it once Kleros records the ruling.");
+    expect(over.detail).toContain("1 case is still with Kleros jurors: a share will be held for it until they rule.");
   });
 });
 

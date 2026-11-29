@@ -166,12 +166,19 @@ export function casesLine(total: number, ready: number): string {
 export function payoutsReadyStep(p: {
   openCases: number;
   readyToSettle: number;
+  /** Final rulings not recorded on Kleros yet: record, then settle, so their result counts too. */
+  toRecord?: number;
+  /** The appeal sentence of the cases the jurors have ruled on (appeal open, or appeal time over), or "". */
+  appealText?: string;
+  /** The cases still with the jurors (no ruling yet): only these hold a share "until they rule". */
+  withJurors: number;
   share: bigint;
   deposit: bigint;
   fmt: (units: bigint) => string;
 }): NextStep {
   const ready = Math.min(p.readyToSettle, p.openCases);
-  const deciding = p.openCases - ready;
+  const toRecord = p.toRecord ?? 0;
+  const withJurors = Math.max(0, p.withJurors);
   const release =
     p.share > p.deposit
       ? `Release payouts on the Payout tab: each attendee gets ${p.fmt(p.share)}, their deposit back plus a share of the no-shows' deposits.`
@@ -181,19 +188,29 @@ export function payoutsReadyStep(p: {
       "1 Kleros ruling is ready to settle on the Payout tab. Settle it first so its result counts in the split, then release payouts.",
     ready > 1 &&
       `${ready} Kleros rulings are ready to settle on the Payout tab. Settle them first so their results count in the split, then release payouts.`,
-    ready === 0 && `The challenge window is over. ${release}`,
-    deciding === 1 && "1 case is still with Kleros: a share will be held for it until the jurors rule.",
-    deciding > 1 && `${deciding} cases are still with Kleros: a share will be held for each until the jurors rule.`,
+    toRecord === 1 &&
+      "1 Kleros ruling is final but not yet recorded: record it on the Payout tab and settle it so its result counts in the split, then release payouts.",
+    toRecord > 1 &&
+      `${toRecord} Kleros rulings are final but not yet recorded: record them on the Payout tab and settle them so their results count in the split, then release payouts.`,
+    p.appealText,
+    ready === 0 && toRecord === 0 && `The challenge window is over. ${release}`,
+    withJurors === 1 && "1 case is still with Kleros jurors: a share will be held for it until they rule.",
+    withJurors > 1 &&
+      `${withJurors} cases are still with Kleros jurors: a share will be held for each until they rule.`,
   ]
     .filter(Boolean)
     .join(" ");
   return {
     title:
-      ready === 0
-        ? "Release payouts"
-        : ready === 1
+      ready > 0
+        ? ready === 1
           ? "Settle the ruling, then release payouts"
-          : "Settle the rulings, then release payouts",
+          : "Settle the rulings, then release payouts"
+        : toRecord > 0
+          ? toRecord === 1
+            ? "Record the ruling, then release payouts"
+            : "Record the rulings, then release payouts"
+          : "Release payouts",
     detail,
     tab: "payout",
     action: "Open Payout",

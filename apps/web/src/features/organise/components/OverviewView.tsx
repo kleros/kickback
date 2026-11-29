@@ -72,6 +72,13 @@ export function OverviewScreen({ court }: { court: string }) {
   // a cancelled event or a missed deadline: what guests have not taken back yet
   const refunding = phase === "Cancelled" || phase === "Past the deadline";
   const owed = data.booked.length;
+  // refunds a wallet refused: still waiting for those guests on the guest page
+  const refusedLeft = data.refundRefused.length;
+  const refusedText =
+    refusedLeft === 0
+      ? ""
+      : `${refusedLeft === 1 ? "1 guest's wallet refused its refund. They can still withdraw it" : `${refusedLeft} guests' wallets refused their refunds. They can still withdraw them`} on the guest page.`;
+  const turnedAwayOwed = data.turnedAwayOwed.length;
   const deposited = record.data
     ? [...record.data.wallets.values()].filter((w) => w.deposit).length
     : data.guests.length;
@@ -174,17 +181,25 @@ export function OverviewScreen({ court }: { court: string }) {
     ? owed > 0
       ? {
           title: NEXT_STEP[phase].title,
-          detail: `${lead}${owed === 1 ? "1 guest has" : `${owed} guests have`} not withdrawn their deposit yet. They can withdraw it on the guest page, or you can send ${owed === 1 ? "the refund" : "the refunds"} on the Payout tab.${phase === "Cancelled" ? lumaAfterCancel : ""}`,
+          detail: `${lead}${owed === 1 ? "1 guest has" : `${owed} guests have`} not withdrawn their deposit yet. They can withdraw it on the guest page, or you can send ${owed === 1 ? "the refund" : "the refunds"} on the Payout tab.${refusedText ? ` ${refusedText}` : ""}${phase === "Cancelled" ? lumaAfterCancel : ""}`,
           tab: "payout",
           action: "Open Payout",
         }
-      : {
-          title: NEXT_STEP[phase].title,
-          detail: `${lead}${deposited > 0 ? "Every guest's deposit has been returned." : "No guest had deposited, so there is nothing to return."}${phase === "Cancelled" ? lumaAfterCancel : ""}`,
-          tab: null,
-          action: null,
-          done: true,
-        }
+      : refusedLeft > 0
+        ? {
+            title: NEXT_STEP[phase].title,
+            detail: `${lead}${refusedText} Every other guest's deposit has been returned.${phase === "Cancelled" ? lumaAfterCancel : ""}`,
+            tab: null,
+            action: null,
+            done: true,
+          }
+        : {
+            title: NEXT_STEP[phase].title,
+            detail: `${lead}${deposited > 0 ? "Every guest's deposit has been returned." : "No guest had deposited, so there is nothing to return."}${phase === "Cancelled" ? lumaAfterCancel : ""}`,
+            tab: null,
+            action: null,
+            done: true,
+          }
     : phase === "Deposits open" && full
       ? {
           title: "The event is full",
@@ -252,6 +267,9 @@ export function OverviewScreen({ court }: { court: string }) {
                   ? payoutsReadyStep({
                       openCases: info.openCases,
                       readyToSettle,
+                      toRecord,
+                      appealText,
+                      withJurors,
                       // what the release gives each attendee: the Payout tab's own figure
                       share: projectedShare(info, data.challenges).share ?? 0n,
                       deposit: info.depositAmount,
@@ -433,7 +451,10 @@ export function OverviewScreen({ court }: { court: string }) {
         testId="counts"
         rows={[
           refunding
-            ? { label: "Deposits not yet withdrawn", value: <NumberPop value={String(info.stakerCount)} still /> }
+            ? {
+                label: "Deposits not yet withdrawn",
+                value: <NumberPop value={String(info.stakerCount + refusedLeft)} still />,
+              }
             : { label: "Deposits", value: <NumberPop value={String(info.stakerCount)} still /> },
           ...(refunding && record.data ? [{ label: "Deposits made", value: String(deposited) }] : []),
           {
@@ -457,6 +478,11 @@ export function OverviewScreen({ court }: { court: string }) {
           {
             label: info.phase === 2 ? "Still to pay out" : "Deposits held",
             value: assetText(info.reservedPool, info),
+            // a turned-away guest's refused refund stays in the contract until they withdraw it
+            note:
+              turnedAwayOwed > 0 && info.phase !== 2
+                ? `Includes ${assetText(info.depositAmount * BigInt(turnedAwayOwed), info)} of ${turnedAwayOwed === 1 ? "a refund" : "refunds"} waiting to be withdrawn.`
+                : undefined,
           },
         ]}
       />

@@ -15,7 +15,7 @@ import { DEFAULT_CHAIN_ID, isDevWalletOnly } from "@/config/chains";
 
 import { sendLock, type SendHold } from "./lock";
 import { sendTx, type SendArgs, type SendDeps, type SendWallet } from "./send";
-import { createSentTxStore, reconcileSentTx, type SentTx } from "./sentTx";
+import { createSentTxStore, reconcileSentTx, type SentTx, type SentTxOutcome } from "./sentTx";
 
 const browserStorage = () => {
   try {
@@ -80,6 +80,13 @@ export function useSend({ errorText, gasLimitFor, record = false, onSuccess, onE
                   saved = record;
                   sentTxStore.save(record);
                   const queryKey = sentTxQueryKey(record.chainId, record.contract, record.account);
+                  // the same transaction saved again (its nonce learnt): what is already known of it stays, so a
+                  // mined send never goes back to "pending" (the card would call it "an earlier transaction")
+                  const prev = queryClient.getQueryData<{ record: SentTx; outcome: SentTxOutcome }>(queryKey);
+                  if (prev?.record.hash === record.hash) {
+                    queryClient.setQueryData(queryKey, { record, outcome: prev.outcome });
+                    return;
+                  }
                   // An older reconciliation must not overwrite the newly sent hash.
                   void queryClient.cancelQueries({ queryKey, exact: true });
                   queryClient.setQueryData(queryKey, { record, outcome: "pending" });

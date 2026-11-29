@@ -36,9 +36,13 @@ export interface FailedPayment {
   kind: PaymentKind;
 }
 
-/** How a challenge was answered: added by the organiser, sent to Kleros, or accepted with no answer in time. */
+/**
+ * How a challenge was answered: added by the organiser, sent to Kleros, or not answered in time and then added to
+ * the list by the release (`unanswered`) or by someone settling it (`joined`, sent by `by`: often the guest), or
+ * accepted.
+ */
 export interface ChallengeAnswer {
-  kind: "added" | "kleros" | "unanswered" | "accepted";
+  kind: "added" | "kleros" | "unanswered" | "joined" | "accepted";
   tx: Hash;
   block: bigint;
   /** Kleros only: who paid the matching fee, and the Kleros case number. */
@@ -46,6 +50,17 @@ export interface ChallengeAnswer {
   caseId?: bigint;
   /** The event's organiser when it was answered. */
   organiserThen?: Address;
+  /** `joined`: the wallet that sent the settling transaction, when known. */
+  by?: Address;
+}
+
+/** The Dispute Resolver's Ruling log: a Kleros case's ruling recorded on it (executeRuling, which anyone can send). */
+export interface RulingLog {
+  tx: Hash;
+  block: bigint;
+  /** The arbitrator's case number (ChallengeMatched's arbitratorDisputeID). */
+  disputeID: bigint;
+  ruling: number;
 }
 
 export interface ChallengeRecord {
@@ -54,6 +69,8 @@ export interface ChallengeRecord {
   /** The Kleros fee the guest paid to challenge. */
   fee: bigint;
   answer?: ChallengeAnswer;
+  /** The transaction that recorded the Kleros ruling on the Dispute Resolver, who sent it, and the ruling. */
+  ruled?: { tx: Hash; block: bigint; by?: Address; ruling: number };
   /** The settlement of a Kleros case: its ruling (0 refused, 1 came, 2 did not come). */
   resolved?: { tx: Hash; block: bigint; attended: boolean; ruling: number };
   /**
@@ -168,7 +185,11 @@ const CHALLENGE_STEPS = new Set(["Challenged", "ChallengeMatched", "ChallengeRes
  * Folds the event's logs, in chain order, into one record per lower-case wallet plus the event-wide steps.
  * `txs` (optional) names each transaction's sender and function, so claims, sends and answers are told apart.
  */
-export function foldRecord(logs: readonly RecordLog[], txs?: ReadonlyMap<string, TxInfo>): EventRecord {
+export function foldRecord(
+  logs: readonly RecordLog[],
+  txs?: ReadonlyMap<string, TxInfo>,
+  rulings: readonly RulingLog[] = [],
+): EventRecord {
   const record: EventRecord = { wallets: new Map(), attendanceTxs: [], handovers: [], handoverOffers: [] };
   // the organiser at each point of the logs, in chain order: the sender of every organiser-only step, and the
   // organiser to credit for anything else (a handover in the same block counts only when its log comes first)
@@ -297,19 +318,18 @@ export function foldRecord(logs: readonly RecordLog[], txs?: ReadonlyMap<string,
         if (!c) break;
         const resolved = { ...at, attended: args.attended ?? false, ruling: Number(args.ruling ?? 0n) };
         if (c.answer?.kind === "kleros") c.resolved = resolved;
-        else
-          c.answer = {
-            kind:
-              info?.fn === "addAttendees"
-                ? "added"
-                : info?.fn === "resolveChallenge" ||
-                    info?.fn === "releasePayouts" ||
-                    names.get(tx)?.has("PayoutsReleased")
-                  ? "unanswered"
-                  : "accepted",
-            ...at,
-            organiserThen: owner,
-          };
+        else {
+          // not answered in time: added by the release, or by whoever settled it first (anyone can)
+          const kind: ChallengeAnswer["kind"] =
+            info?.fn === "addAttendees"
+              ? "added"
+              : info?.fn === "releasePayouts" || names.get(tx)?.has("PayoutsReleased")
+                ? "unanswered"
+                : info?.fn === "resolveChallenge"
+                  ? "joined"
+                  : "accepted";
+          c.answer = { kind, ...at, organiserThen: owner, ...(kind === "joined" && info ? { by: info.from } : {}) };
+        }
         break;
       }
       case "HeldShareSplit": {
@@ -351,6 +371,15 @@ export function foldRecord(logs: readonly RecordLog[], txs?: ReadonlyMap<string,
         break;
     }
   });
+  // each recorded ruling, back to its guest by the case number (the last one recorded counts)
+  const byCase = new Map<bigint, ChallengeRecord>();
+  for (const row of record.wallets.values())
+    if (row.challenge?.answer?.kind === "kleros" && row.challenge.answer.caseId !== undefined)
+      byCase.set(row.challenge.answer.caseId, row.challenge);
+  for (const r of [...rulings].sort((a, b) => (a.block < b.block ? -1 : a.block > b.block ? 1 : 0))) {
+    const c = byCase.get(r.disputeID);
+    if (c) c.ruled = { tx: r.tx, block: r.block, by: txs?.get(r.tx.toLowerCase())?.from, ruling: r.ruling };
+  }
   return record;
 }
 
@@ -377,6 +406,7 @@ export const RECORD_COLUMNS = [
   ["answer", "Answer"],
   ["answerTx", "Answer transaction"],
   ["ruling", "Ruling"],
+  ["rulingTx", "Ruling transaction"],
   ["settledTx", "Settled transaction"],
   ["klerosFee", "Kleros fee paid"],
   ["klerosTxs", "Sent to Kleros transactions"],
@@ -454,6 +484,7 @@ export function recordBlocks(r: EventRecord): bigint[] {
     if (w.challenge) {
       add(w.challenge);
       add(w.challenge.answer);
+      add(w.challenge.ruled);
       add(w.challenge.resolved);
       add(w.challenge.heldSplit);
     }

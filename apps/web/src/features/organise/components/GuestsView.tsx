@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { presenceEventAbi } from "@kickback/contracts";
 import { batches, BATCH_SIZE } from "@kickback/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { formatUnits, getAddress } from "viem";
+import { formatUnits, getAddress, parseEventLogs } from "viem";
 import { usePublicClient } from "wagmi";
 
 import { GlassCard } from "@/components/ui/GlassCard";
@@ -22,7 +23,7 @@ import { useEventRecord } from "../hooks/useEventRecord";
 import { useLumaBook } from "../hooks/useLumaBook";
 import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
 import { guestStatus } from "../model/guestStatus";
-import { risingCases } from "../model/payout";
+import { heldShareNote, risingCases } from "../model/payout";
 import {
   recordBlocks,
   recordCsv,
@@ -63,10 +64,14 @@ export function txLinks(rec: WalletRecord | undefined) {
               ? "Added"
               : c.answer.kind === "unanswered"
                 ? "Accepted (no answer in time)"
-                : "Accepted",
+                : c.answer.kind === "joined"
+                  ? "Joined the list (no answer in time)"
+                  : "Accepted",
         tx: c.answer.tx,
         block: c.answer.block,
       });
+    // the ruling recorded on Kleros (anyone can send it), before the case is settled
+    if (c.ruled) links.push({ label: "Ruling recorded", tx: c.ruled.tx, block: c.ruled.block });
   }
   // put on the list by the organiser (not as a challenge's answer, which is linked above)
   const added = rec.added;
@@ -89,6 +94,18 @@ export function txLinks(rec: WalletRecord | undefined) {
       rec.payments.filter((p) => p.kind === "refund"),
     ),
   );
+  // a push the wallet refused: the money stays claimable, and the transaction is still part of the record
+  links.push(
+    ...rec.failed.map((f) => ({
+      label: f.kind === "refund" ? "Refund refused" : f.kind === "payout" ? "Payout refused" : "Payment refused",
+      tx: f.tx,
+      block: f.block,
+    })),
+  );
+  // turned away: the refund in the same transaction links it, unless the wallet refused that refund
+  const rejected = rec.rejected;
+  if (rejected && !links.some((l) => l.tx.toLowerCase() === rejected.tx.toLowerCase()))
+    links.push({ label: "Turned away", tx: rejected.tx, block: rejected.block });
   // a won (or split) case pays the challenge money back in its settle transaction: that link names both steps
   const settleTx = c?.resolved?.tx.toLowerCase();
   links.push(
@@ -160,6 +177,8 @@ export function GuestsScreen() {
     ? [
         [...data.sharePaid].join(),
         data.refused.join(),
+        data.refundRefused.join(),
+        data.turnedAwayOwed.join(),
         data.event.phase,
         data.event.stakerCount,
         data.guests.map((g) => `${g.status}${g.attended ? 1 : 0}${g.challenge?.state ?? ""}`).join(),
@@ -215,7 +234,10 @@ export function GuestsScreen() {
           openCases: risingCases(info.openCases, data.challenges),
         }
       : undefined;
-  const statusOfRow = (g: GuestRow) => guestStatus(g, info.phase, closed !== undefined, payOf(g.wallet), now);
+  // a turned-away or refunded guest whose wallet refused the refund: it waits for them on the guest page
+  const owedSet = new Set([...data.turnedAwayOwed, ...data.refundRefused].map((w) => w.toLowerCase()));
+  const statusOfRow = (g: GuestRow) =>
+    guestStatus(g, info.phase, closed !== undefined, payOf(g.wallet), now, owedSet.has(g.wallet.toLowerCase()));
   // the record is built from a fresh read of both the status and the logs, in that order, so the logs are never
   // older than the status they explain
   const download = async () => {
@@ -254,6 +276,7 @@ export function GuestsScreen() {
     const missed = info.phase === 0 && now > info.claimDeadline && heldAtEnd;
     const closed = info.phase === 3 || missed;
     const refusedSet = new Set(d.refused.map((w) => w.toLowerCase()));
+    const owedSet = new Set([...d.turnedAwayOwed, ...d.refundRefused].map((w) => w.toLowerCase()));
     const recOf = (wallet: string) => r.wallets.get(wallet.toLowerCase());
     const statusOfRow = (g: GuestRow) =>
       guestStatus(
@@ -269,6 +292,7 @@ export function GuestsScreen() {
             }
           : undefined,
         now,
+        owedSet.has(g.wallet.toLowerCase()),
       );
     const splitAmong = (h: { attendees: bigint; openCases: bigint }) =>
       `${h.attendees} ${h.attendees === 1n ? "attendee" : "attendees"}${h.openCases > 0n ? ` and ${h.openCases} open ${h.openCases === 1n ? "case" : "cases"}` : ""}`;
@@ -339,7 +363,7 @@ export function GuestsScreen() {
       const base = statusOfRow(g).text;
       // the record can also tell a turned-away guest's refund that went through from one still claimable
       const status =
-        g.status === 2
+        g.status === 2 && !owedSet.has(g.wallet.toLowerCase())
           ? rec?.payments.some((p) => p.kind === "refund")
             ? "Turned away · refunded"
             : "Turned away · refund claimable"
@@ -379,7 +403,15 @@ export function GuestsScreen() {
               ? `Sent to Kleros (case ${answer.caseId}) by ${sameWallet(answer.matcher, organiserThen(answer.organiserThen)) ? theOrganiser(answer.organiserThen) : answer.matcher}`
               : answer.kind === "unanswered"
                 ? "Not answered in time (added to the list when payouts were released)"
-                : "Accepted",
+                : answer.kind === "joined"
+                  ? !answer.by
+                    ? "Not answered in time (added to the list)"
+                    : sameWallet(answer.by, g.wallet)
+                      ? "Not answered in time (joined the list themselves)"
+                      : sameWallet(answer.by, organiserThen(answer.organiserThen))
+                        ? `Not answered in time (added by ${theOrganiser(answer.organiserThen)})`
+                        : `Not answered in time (added by ${getAddress(answer.by)})`
+                  : "Accepted",
         answerTx: answer ? txAt(answer) : undefined,
         ruling: c?.resolved
           ? c.resolved.ruling === 1
@@ -400,6 +432,20 @@ export function GuestsScreen() {
                   })`
                 : "Not ruled yet"
             : undefined,
+        // who recorded the ruling on Kleros, and when (anyone can: the organiser, the guest or a Kleros bot)
+        rulingTx: c?.ruled
+          ? `${txAt(c.ruled)}${
+              !c.ruled.by
+                ? ""
+                : ` (sent by ${
+                    sameWallet(c.ruled.by, g.wallet)
+                      ? "the guest"
+                      : sameWallet(c.ruled.by, organiserThen(answer?.organiserThen))
+                        ? theOrganiser(answer?.organiserThen)
+                        : getAddress(c.ruled.by)
+                  })`
+            }`
+          : undefined,
         settledTx: c?.resolved ? txAt(c.resolved) : undefined,
         // the case's own match transaction, under the same header as on the matcher's row
         klerosTxs: answer?.kind === "kleros" ? txAt(answer) : undefined,
@@ -548,9 +594,7 @@ export function GuestsScreen() {
         raised &&
           (() => {
             // the share can still rise while a Kleros case is open: it is final only once none is
-            const open = info.openCases;
-            const rising = risingCases(open, d.challenges);
-            const came = open - rising;
+            const rising = risingCases(info.openCases, d.challenges);
             const lastSplit = splits.length ? splits[splits.length - 1]![1].challenge!.heldSplit! : undefined;
             const splitText =
               splits.length === 1 ? "the held share was split" : `${splits.length} held shares were split`;
@@ -558,12 +602,7 @@ export function GuestsScreen() {
               label: rising > 0 ? "Share per attendee so far" : "Final share per attendee",
               detail:
                 `Each attendee's share after ${splitText}: ${exact(info.payoutShare)}` +
-                (rising > 0
-                  ? `. A share is still held for ${rising === 1 ? "1 open Kleros case" : `${rising} open Kleros cases`}, so this rises if ${rising === 1 ? "that guest loses" : "those guests lose"}`
-                  : "") +
-                (came > 0
-                  ? `. A share is still held for ${came === 1 ? "1 guest Kleros ruled came; it goes to them" : `${came} guests Kleros ruled came; each goes to that guest`} once settled`
-                  : ""),
+                heldShareNote(info.openCases, d.challenges),
               tx: lastSplit ? txUrl(lastSplit.tx) : "",
               block: lastSplit?.block,
             };
@@ -648,7 +687,8 @@ export function GuestsScreen() {
   const lead = guests.length > 0 ? "Newest first. " : "";
   const fresh = guests.filter((g) => isNew(g.wallet)).length;
   const turnedAway = guests.filter((g) => g.status === 2).length;
-  const refunded = guests.filter((g) => g.status === 3).length;
+  const refundsRefused = data.refundRefused.length;
+  const refunded = guests.filter((g) => g.status === 3).length - refundsRefused;
   // a turn-away from this wallet still confirming (also after a wallet switch away and back, which remounts the tab)
   const turning = new Set(event.pending?.wallets.map((w) => w.toLowerCase()) ?? []);
   const toggle = (wallet: string, on: boolean) => {
@@ -667,6 +707,7 @@ export function GuestsScreen() {
           {info.capacity ? ` of ${info.capacity} ${info.capacity === 1 ? "spot" : "spots"}` : ""}
           {turnedAway > 0 && ` · ${turnedAway} turned away`}
           {refunded > 0 && ` · ${refunded} refunded`}
+          {refundsRefused > 0 && ` · ${refundsRefused} ${refundsRefused === 1 ? "refund" : "refunds"} refused`}
           {fresh > 0 && ` · ${fresh} new since you opened this page`}
         </p>
       </div>
@@ -685,6 +726,7 @@ export function GuestsScreen() {
           recordOf={recOf}
           owner={info.owner}
           me={event.account}
+          refundOwed={(w) => owedSet.has(w.toLowerCase())}
           statusOf={(w) => {
             const g = guests.find((x) => x.wallet.toLowerCase() === w.toLowerCase());
             return g ? statusOfRow(g).text : undefined;
@@ -726,13 +768,13 @@ export function GuestsScreen() {
                     : closed === "cancelled"
                       ? guests.length === 0
                         ? "The event was cancelled before anyone deposited."
-                        : info.stakerCount > 0
+                        : info.stakerCount + refundsRefused > 0
                           ? `${lead}The event was cancelled, so every guest who still has a deposit can withdraw it in full on the guest page.`
                           : `${lead}The event was cancelled and every deposit has been returned.`
                       : closed === "missed"
                         ? guests.length === 0
                           ? "Nobody deposited before the event ended."
-                          : info.stakerCount > 0
+                          : info.stakerCount + refundsRefused > 0
                             ? `${lead}Attendance was not confirmed in time, so every guest who still has a deposit can withdraw it in full on the guest page.`
                             : `${lead}Attendance was not confirmed in time, and every deposit has been returned.`
                         : guests.length === 0
@@ -766,7 +808,7 @@ export function GuestsScreen() {
                       ? info.phase === 2
                         ? "Every guest with their deposit, refund, challenge and payout transactions."
                         : closed
-                          ? info.stakerCount === 0
+                          ? info.stakerCount + refundsRefused === 0
                             ? "Every guest with their deposit and refund transactions."
                             : "Every guest with their transactions so far. Each refund is added as it happens."
                           : "Every guest with their transactions so far. Payouts are added once they are released."
@@ -982,9 +1024,31 @@ export function GuestsScreen() {
             event.run(
               `Turn away ${wallets.length}`,
               () => tx.reject(info.contract, wallets),
-              `${wallets.length} ${wallets.length === 1 ? "guest" : "guests"} turned away and refunded.${lumaReminder}${
-                left > 0 ? ` Send the next ${Math.min(BATCH_SIZE, left)}.` : ""
-              }`,
+              (receipt) => {
+                // a wallet that refuses the refund (PaymentFailed) keeps it claimable on the guest page
+                const mine = new Set(wallets.map((w) => w.toLowerCase()));
+                const refused = new Set(
+                  parseEventLogs({ abi: presenceEventAbi, eventName: "PaymentFailed", logs: receipt.logs })
+                    .filter((l) => l.address.toLowerCase() === info.contract.toLowerCase())
+                    .map((l) => l.args.account.toLowerCase())
+                    .filter((a) => mine.has(a)),
+                );
+                const n = wallets.length;
+                const paid = n - refused.size;
+                const head =
+                  paid === n
+                    ? `${guestsText(n)} turned away and refunded.`
+                    : paid === 0
+                      ? `${guestsText(n)} turned away.`
+                      : `${guestsText(n)} turned away; ${paid} refunded.`;
+                const refusedText =
+                  refused.size === 0
+                    ? ""
+                    : refused.size === 1
+                      ? ` ${n === 1 ? "Their" : "1 guest's"} wallet refused the refund, so ${exactAssetText(info.depositAmount, info)} is kept for them to withdraw on the guest page.`
+                      : ` ${refused.size} guests' wallets refused their refunds; these can still be withdrawn on the guest page.`;
+                return `${head}${refusedText}${lumaReminder}${left > 0 ? ` Send the next ${Math.min(BATCH_SIZE, left)}.` : ""}`;
+              },
               () =>
                 setTicked((prev) => {
                   const next = new Set(prev);

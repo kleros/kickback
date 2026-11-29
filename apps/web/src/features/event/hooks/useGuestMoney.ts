@@ -37,6 +37,8 @@ export function useGuestMoney(
     hash?: Hash;
     /** Date.now() when the send confirmed. */
     finishedAt?: number;
+    /** A "settle": the case it settles, named in the success line. */
+    settledCase?: { wallet: Address; arbitratorDisputeID?: bigint };
   }>({
     action: "claim",
   });
@@ -90,7 +92,16 @@ export function useGuestMoney(
     // "settle" targets another guest's ruled case, never the connected wallet's own
     const staker = action === "settle" ? data?.ruledCase?.wallet : undefined;
     if (action === "settle" && !staker) return;
-    setSending({ account: address, action, amount, unit, joins, hash: undefined });
+    const ruled = action === "settle" ? data?.ruledCase : undefined;
+    setSending({
+      account: address,
+      action,
+      amount,
+      unit,
+      joins,
+      hash: undefined,
+      settledCase: ruled ? { wallet: ruled.wallet, arbitratorDisputeID: ruled.arbitratorDisputeID } : undefined,
+    });
     send.mutate(
       {
         expectedAccount: address,

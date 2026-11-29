@@ -75,7 +75,13 @@ export async function readRuledCases(
   client: PublicClient,
   contract: Address,
   wallet: Address,
-): Promise<{ ruledCase?: { wallet: Address; ruling: number }; cameRuled: number } | undefined> {
+): Promise<
+  | {
+      ruledCase?: { wallet: Address; ruling: number; arbitratorDisputeID?: bigint; localDisputeID?: bigint };
+      cameRuled: number;
+    }
+  | undefined
+> {
   try {
     const c = { address: contract, abi: presenceEventAbi } as const;
     const open = await client.readContract({ ...c, functionName: "openCases" });
@@ -91,7 +97,7 @@ export async function readRuledCases(
       .filter((ch) => ch.state === 2 && ch.matcher !== zeroAddress);
     if (disputed.length === 0) return { cameRuled: 0 };
     const resolver = await client.readContract({ ...c, functionName: "disputeResolver" });
-    const ruled: { wallet: Address; ruling: number }[] = [];
+    const ruled: { wallet: Address; ruling: number; arbitratorDisputeID: bigint; localDisputeID: bigint }[] = [];
     for (const ch of disputed) {
       const d = await client.readContract({
         address: resolver,
@@ -99,7 +105,13 @@ export async function readRuledCases(
         functionName: "disputes",
         args: [ch.localDisputeID],
       });
-      if (d[1] && Number(d[2]) <= 2) ruled.push({ wallet: ch.wallet, ruling: Number(d[2]) });
+      if (d[1] && Number(d[2]) <= 2)
+        ruled.push({
+          wallet: ch.wallet,
+          ruling: Number(d[2]),
+          arbitratorDisputeID: ch.arbitratorDisputeID,
+          localDisputeID: ch.localDisputeID,
+        });
     }
     return {
       ruledCase: ruled.find((r) => r.ruling !== 1) ?? ruled[0],

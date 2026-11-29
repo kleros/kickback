@@ -329,9 +329,11 @@ export function AttendanceScreen() {
         <p className="og-lede">
           {left > 0
             ? `${lead}: ${left === 1 ? "1 guest has" : `${left} guests have`} not withdrawn their deposit yet. They can withdraw it on the guest page, or you can send ${left === 1 ? "the refund" : "the refunds"} on the Payout tab.`
-            : deposited > 0
-              ? `${lead}, and every deposit has been returned.`
-              : `${lead}. No guest had deposited, so there is nothing to return.`}
+            : data.refundRefused.length > 0
+              ? `${lead}. ${data.refundRefused.length === 1 ? "1 guest's wallet refused its refund. They can still withdraw it" : `${data.refundRefused.length} guests' wallets refused their refunds. They can still withdraw them`} on the guest page. Every other guest's deposit has been returned.`
+              : deposited > 0
+                ? `${lead}, and every deposit has been returned.`
+                : `${lead}. No guest had deposited, so there is nothing to return.`}
         </p>
         {left > 0 && (
           <Link

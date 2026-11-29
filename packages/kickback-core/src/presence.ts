@@ -58,6 +58,8 @@ export interface EventInfo {
   payoutShare: bigint;
   reservedPool: bigint;
   challengeEscrow: bigint;
+  /** What the contract still owes wallets that refused a pushed payment (refunds and shares), in the event's asset. */
+  owedTotal: bigint;
   /** ETH each side of a challenge pays: Kleros's fee for the case. */
   challengeDeposit: bigint;
   challengePeriod: number;
@@ -90,6 +92,7 @@ const FIELDS = [
   "disputeResolver",
   "arbitrator",
   "arbitrationSettings",
+  "owedTotal",
 ] as const;
 
 /**
@@ -158,6 +161,7 @@ export async function readEvent(
     disputeResolver,
     arbitrator,
     settings,
+    owedTotal,
   ] = r as unknown as [
     Address,
     Address,
@@ -179,6 +183,7 @@ export async function readEvent(
     Address,
     Address,
     readonly [string, string],
+    bigint,
   ];
   if (protocol) {
     const listed =
@@ -230,6 +235,7 @@ export async function readEvent(
     payoutShare,
     reservedPool,
     challengeEscrow,
+    owedTotal,
     challengeDeposit,
     challengePeriod: Number(challengePeriod),
     matchPeriod: Number(matchPeriod),

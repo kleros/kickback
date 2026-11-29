@@ -71,10 +71,22 @@ function ExplorerLink({ explorer, address, label }: { explorer?: string; address
   );
 }
 
-function Line({ line, onRecheck }: { line: StatusLine; onRecheck: () => void }) {
+function Line({ line, onAction }: { line: StatusLine; onAction: Record<"recheck" | "settle", () => void> }) {
+  // a piece of the sentence as its link ("Kleros ruled on case 1712 (0x…).")
+  const at = line.linkIn ? line.text.indexOf(line.linkIn.label) : -1;
   return (
     <p className={line.tone}>
-      {line.text}
+      {line.linkIn && at >= 0 ? (
+        <>
+          {line.text.slice(0, at)}
+          <Link className="kb-link kb-tap" href={line.linkIn.href} target="_blank" rel="noopener noreferrer">
+            {line.linkIn.label}
+          </Link>
+          {line.text.slice(at + line.linkIn.label.length)}
+        </>
+      ) : (
+        line.text
+      )}
       {line.link && (
         <>
           {line.text ? " · " : ""}
@@ -100,8 +112,8 @@ function Line({ line, onRecheck }: { line: StatusLine; onRecheck: () => void }) 
       )}
       {line.action && (
         <>
-          {" · "}
-          <Button className="kb-link tk-inline" onPress={onRecheck}>
+          {line.text || line.link ? " · " : ""}
+          <Button className="kb-link tk-inline" onPress={onAction[line.action.id]}>
             {line.action.label}
           </Button>
         </>
@@ -138,6 +150,7 @@ export const TicketCard = forwardRef<HTMLElement, TicketCardProps>(function Tick
   const manualCopy = copyFailed && (view.receipt !== undefined || view.copy !== undefined);
   const copyIsLink = view.receipt !== undefined || (view.copy?.includes("/") ?? false);
 
+  const lineActions = { recheck: actions.recheck, settle: actions.settle };
   const press = {
     connect: actions.connect,
     switch: actions.switchChain,
@@ -247,7 +260,7 @@ export const TicketCard = forwardRef<HTMLElement, TicketCardProps>(function Tick
               <span className="acts" />
             </div>
           ) : (
-            <Line key={i} line={line} onRecheck={actions.recheck} />
+            <Line key={i} line={line} onAction={lineActions} />
           ),
         )}
       </div>

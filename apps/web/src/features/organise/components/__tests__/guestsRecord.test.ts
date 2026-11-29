@@ -41,6 +41,54 @@ describe("txLinks", () => {
   });
 });
 
+describe("txLinks: every step is linked", () => {
+  it("links a refused turn-away refund, and a guest who joined the list themselves", () => {
+    const turned = {
+      deposit: { tx: tx(1), block: 1n, amount: 1n },
+      rejected: { tx: tx(2), block: 2n },
+      payments: [],
+      failed: [{ tx: tx(2), block: 2n, amount: 1n, eth: true, kind: "refund" }],
+      klerosFees: [],
+    } as unknown as WalletRecord;
+    expect(txLinks(turned).map((l) => l.label)).toEqual(["Deposit", "Refund refused"]);
+    const joined = {
+      deposit: { tx: tx(1), block: 1n, amount: 1n },
+      challenge: { tx: tx(2), block: 6n, fee: 1n, answer: { kind: "joined", tx: tx(4), block: 8n } },
+      payments: [],
+      klerosFees: [],
+      failed: [],
+    } as unknown as WalletRecord;
+    expect(txLinks(joined).map((l) => l.label)).toEqual([
+      "Deposit",
+      "Challenge",
+      "Joined the list (no answer in time)",
+    ]);
+  });
+  it("links the transaction that recorded a Kleros ruling, before the settlement", () => {
+    const rec = {
+      deposit: { tx: tx(1), block: 1n, amount: 1n },
+      challenge: {
+        tx: tx(2),
+        block: 3n,
+        fee: 1n,
+        answer: { kind: "kleros", caseId: 1004n, tx: tx(4), block: 4n },
+        ruled: { tx: tx(6), block: 6n, ruling: 1 },
+        resolved: { tx: tx(7), block: 7n, attended: true, ruling: 1 },
+      },
+      payments: [],
+      klerosFees: [],
+      failed: [],
+    } as unknown as WalletRecord;
+    expect(txLinks(rec).map((l) => l.label)).toEqual([
+      "Deposit",
+      "Challenge",
+      "Sent to Kleros (case 1004)",
+      "Ruling recorded",
+      "Settled",
+    ]);
+  });
+});
+
 describe("recordFileName", () => {
   it("keeps the event name readable in any script", () => {
     expect(recordFileName("R5S2 Récord Night")).toBe("R5S2-Récord-Night-record.csv");

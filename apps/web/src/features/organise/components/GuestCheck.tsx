@@ -62,6 +62,7 @@ export function GuestCheck({
   recordOf,
   owner,
   me,
+  refundOwed,
 }: {
   contract: Address;
   guests: readonly GuestRow[];
@@ -81,6 +82,8 @@ export function GuestCheck({
   /** The event's organiser and the connected wallet, to name who sent a refund. */
   owner?: Address;
   me?: Address;
+  /** The contract still owes this turned-away or refunded wallet its refund: its wallet refused the push. */
+  refundOwed?: (wallet: string) => boolean;
   /** When this browser recorded the wallet as approved on Luma. */
   approvedAt: (wallet: string) => number | undefined;
   check: (wallet: string) => number | undefined;
@@ -112,7 +115,7 @@ export function GuestCheck({
     const refunds = rec?.payments.filter((p) => p.kind === "refund") ?? [];
     const lastFailed = rec?.failed.filter((f) => f.kind === "refund").at(-1);
     const last = refunds.at(-1);
-    if (lastFailed && (!last || last.block < lastFailed.block))
+    if (refundOwed?.(wallet) || (lastFailed && (!last || last.block < lastFailed.block)))
       return "Their refund could not be sent to their wallet, so they can withdraw it on the guest page.";
     if (!last) return "Their full deposit was refunded.";
     if (last.via === "claimed") return "They withdrew their full deposit.";
@@ -124,6 +127,15 @@ export function GuestCheck({
       return `${last.sender.slice(0, 6)}…${last.sender.slice(-4)} sent their full deposit back.`;
     }
     return "Their full deposit was refunded.";
+  };
+
+  // the wallet refused its refund and has not withdrawn it yet
+  const refundRefusedFor = (wallet: string) => {
+    if (refundOwed?.(wallet)) return true;
+    const rec = recordOf?.(wallet);
+    const last = rec?.payments.filter((p) => p.kind === "refund").at(-1);
+    const lastFailed = rec?.failed.filter((f) => f.kind === "refund").at(-1);
+    return !!lastFailed && (!last || last.block < lastFailed.block);
   };
 
   /**
@@ -160,21 +172,27 @@ export function GuestCheck({
           title: "Turned away: decline them on Luma",
           text:
             marked !== undefined
-              ? `You marked them approved here on ${when(Math.floor(marked / 1000))}, so their Luma registration still works. Their deposit was refunded.`
-              : "The Luma export shows them as approved, so their Luma registration still works. Their deposit was refunded.",
+              ? `You marked them approved here on ${when(Math.floor(marked / 1000))}, so their Luma registration still works. ${refundText(wallet)}`
+              : `The Luma export shows them as approved, so their Luma registration still works. ${refundText(wallet)}`,
           wallet,
         };
       return {
         tone: "err",
         title: ended ? "Turned away" : "Turned away: do not approve",
-        text: "Their deposit was refunded.",
+        text: refundText(wallet),
         wallet,
       };
     }
     if (status === 3)
       return {
         tone: "err",
-        title: ended ? "Refunded" : "Refunded: do not approve",
+        title: refundRefusedFor(wallet)
+          ? ended
+            ? "Refund refused"
+            : "Refund refused: do not approve"
+          : ended
+            ? "Refunded"
+            : "Refunded: do not approve",
         text: refundText(wallet),
         wallet,
       };

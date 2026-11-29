@@ -334,12 +334,16 @@ export function PayoutScreen() {
             {info.phase === 3
               ? allBack
                 ? anyRefunded
-                  ? "Every guest's deposit has been returned."
+                  ? data.refundRefused.length > 0
+                    ? "Every other guest's deposit has been returned."
+                    : "Every guest's deposit has been returned."
                   : "No guest has a deposit to get back."
                 : `Every guest gets their full deposit back. They can withdraw it on the guest page, or you can send ${data.booked.length === 1 ? "the refund" : "the refunds"} now.`
               : allBack
                 ? anyRefunded
-                  ? `Attendance was not confirmed by ${when(info.claimDeadline)}, so every deposit has been returned.`
+                  ? data.refundRefused.length > 0
+                    ? `Attendance was not confirmed by ${when(info.claimDeadline)}. Every other guest's deposit has been returned.`
+                    : `Attendance was not confirmed by ${when(info.claimDeadline)}, so every deposit has been returned.`
                   : `Attendance was not confirmed by ${when(info.claimDeadline)}. No guest has a deposit to get back.`
                 : `Attendance was not confirmed by ${when(info.claimDeadline)}, so every guest gets their full deposit back. They can withdraw it on the guest page, or you can send ${data.booked.length === 1 ? "the refund" : "the refunds"} now.`}
           </p>
@@ -658,7 +662,7 @@ export function PayoutScreen() {
                                     ? appealText
                                     : "Kleros jurors are deciding. Send your evidence (Luma check-in, photos) on the case page. Once they rule, settle it here."
                                 : !wentToKleros
-                                  ? `${steps?.answer?.kind === "added" ? "This guest was added to the list." : steps?.answer?.kind === "unanswered" ? "This guest's challenge was not answered in time, so they were added to the list." : "This guest was added to the list."} Their Kleros fee was returned, and they ${shareClause}.`
+                                  ? `${steps?.answer?.kind === "added" ? "This guest was added to the list." : steps?.answer?.kind === "unanswered" || steps?.answer?.kind === "joined" ? "This guest's challenge was not answered in time, so they were added to the list." : "This guest was added to the list."} Their Kleros fee was returned, and they ${shareClause}.`
                                   : came
                                     ? `Kleros jurors ruled this guest came. They were added to the list, got back what was left of the two fees (${ethText(leftOver)}), and ${shareClause}.`
                                     : c.ruling === 0
@@ -676,8 +680,26 @@ export function PayoutScreen() {
                               ? `Sent to Kleros (case ${steps.answer.caseId})`
                               : steps.answer.kind === "added"
                                 ? "Added"
-                                : "Accepted"}{" "}
+                                : steps.answer.kind === "joined"
+                                  ? "Joined the list"
+                                  : "Accepted"}{" "}
                             <TxLink tx={steps.answer.tx} />
+                          </span>
+                        )}
+                        {steps.ruled && (
+                          <span data-testid="ruling-tx">
+                            Ruling recorded <TxLink tx={steps.ruled.tx} />
+                            {steps.ruled.by && (
+                              <>
+                                {" "}
+                                sent by{" "}
+                                {steps.ruled.by.toLowerCase() === info.owner.toLowerCase() ? (
+                                  "the organiser"
+                                ) : (
+                                  <Addr address={steps.ruled.by} />
+                                )}
+                              </>
+                            )}
                           </span>
                         )}
                         {steps.resolved && (

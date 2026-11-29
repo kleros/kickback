@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lostRuledCount, projectedShare, risingCases, shareAfterSettling, unpaidLede } from "../payout";
+import { heldShareNote, lostRuledCount, projectedShare, risingCases, shareAfterSettling, unpaidLede } from "../payout";
 
 const fmt = (u: bigint) => `${u} wei`;
 const info = { phase: 1, depositAmount: 10n, stakerCount: 8, attendeeCount: 4, openCases: 1, payoutShare: 0n };
@@ -141,5 +141,30 @@ describe("unpaidLede: cases that can still raise the share", () => {
     ).toBe(1);
     expect(risingCases(1, [{ state: 2, isRuled: false, ruling: 1 }])).toBe(1);
     expect(risingCases(1, [{ state: 2, isRuled: true, ruling: 1 }])).toBe(0);
+  });
+});
+
+describe("heldShareNote", () => {
+  it("a case ruled 0 and not settled rises once settled; nobody loses", () => {
+    const note = heldShareNote(1, [{ state: 2, isRuled: true, ruling: 0 }]);
+    expect(note).toBe(
+      ". A share is still held for 1 Kleros case already ruled, so this rises once that ruling is settled",
+    );
+    expect(note).not.toContain("loses");
+  });
+  it("a case still with the jurors rises if that guest loses", () => {
+    expect(heldShareNote(1, [{ state: 2, isRuled: false }])).toBe(
+      ". A share is still held for 1 Kleros case still being decided, so this rises if that guest loses",
+    );
+  });
+  it("names each kind once", () => {
+    const note = heldShareNote(3, [
+      { state: 2, isRuled: false },
+      { state: 2, isRuled: true, ruling: 2 },
+      { state: 2, isRuled: true, ruling: 1 },
+    ]);
+    expect(note).toContain("1 Kleros case still being decided");
+    expect(note).toContain("1 Kleros case already ruled");
+    expect(note).toContain("1 guest Kleros ruled came");
   });
 });

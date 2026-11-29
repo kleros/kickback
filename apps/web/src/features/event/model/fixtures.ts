@@ -58,6 +58,7 @@ export const GALLERY_STATES = [
   "live-done",
   "challenge-closing",
   "challenge-late",
+  "refund-owed",
 ] as const;
 
 export type GalleryState = (typeof GALLERY_STATES)[number];
@@ -166,7 +167,12 @@ export function galleryInput(state: GalleryState): DepositInput {
         guest: guest({
           attended: true,
           claimable: 12500000000000000n,
-          ruledCase: { wallet: "0x00000000000000000000000000000000000000ee", ruling: 2 },
+          ruledCase: {
+            wallet: "0x00000000000000000000000000000000000000ee",
+            ruling: 2,
+            arbitratorDisputeID: 1713n,
+            localDisputeID: 32n,
+          },
         }),
       };
     case "ruled-came":
@@ -177,7 +183,12 @@ export function galleryInput(state: GalleryState): DepositInput {
         guest: guest({
           attended: true,
           sharePaid: 12500000000000000n,
-          ruledCase: { wallet: "0x00000000000000000000000000000000000000ee", ruling: 1 },
+          ruledCase: {
+            wallet: "0x00000000000000000000000000000000000000ee",
+            ruling: 1,
+            arbitratorDisputeID: 1713n,
+            localDisputeID: 32n,
+          },
           cameRuled: 1,
         }),
       };
@@ -389,6 +400,9 @@ export function galleryInput(state: GalleryState): DepositInput {
           errorName: state === "token-fee" ? "WrongAmount" : "TransferFailed",
         },
       };
+    case "refund-owed":
+      // turned away, but the wallet refused the refund: it waits to be claimed
+      return { ...b, guest: guest({ status: 2, claimable: b.amount }) };
     case "refunded":
       return {
         ...b,
