@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { foldRecord, heldSplitCount, recordCsv, type RecordLog } from "../record";
+import { foldRecord, heldSplitCount, recordCsv, recordTime, type RecordLog } from "../record";
 
 const A = "0x00000000000000000000000000000000000000aA" as const;
 const B = "0x00000000000000000000000000000000000000bB" as const;
@@ -166,10 +166,10 @@ describe("recordCsv", () => {
     );
     const lines = csv.trim().split("\n");
     expect(lines[0]).toBe(
-      "Name,Wallet,Status,Deposit,Deposit transaction,Put on the list transaction,Refunded,Paid out,Payment transactions,Challenge fee paid,Challenge transaction,Answer,Answer transaction,Ruling,Settled transaction,Kleros fee paid,Sent to Kleros transactions,Challenge money back,Challenge money transactions,Notes,Event transaction",
+      "Name,Wallet,Status,Deposit,Deposit transaction,Put on the list transaction,Refunded,Paid out,Payment transactions,Challenge fee paid,Challenge transaction,Answer,Answer transaction,Ruling,Settled transaction,Kleros fee paid,Sent to Kleros transactions,Challenge money back,Challenge money transactions,Notes,Time,Event transaction",
     );
-    expect(lines[1]).toBe(`"Ann, B",${A},Came,0.01 ETH,,,,0.02 ETH,t1 | t2,,,,,,,,,,,,`);
-    expect(lines[2]).toBe("Payouts released,,Each attendee's share: 0.02 ETH,,,,,,,,,,,,,,,,,,t3");
+    expect(lines[1]).toBe(`"Ann, B",${A},Came,0.01 ETH,,,,0.02 ETH,t1 | t2,,,,,,,,,,,,,`);
+    expect(lines[2]).toBe("Payouts released,,Each attendee's share: 0.02 ETH,,,,,,,,,,,,,,,,,,,t3");
     // a wallet that sent a case to Kleros: its fee and transaction under their own headers, not the challenge's
     const matcher = recordCsv([{ wallet: B, klerosFee: "0.03 ETH", klerosTxs: "t4" }], [])
       .trim()
@@ -185,6 +185,22 @@ describe("recordCsv", () => {
         .split("\n")[1]
         ?.startsWith("'=SUM(A1)"),
     ).toBe(true);
+  });
+});
+
+describe("recordTime", () => {
+  it("names the day, the year and the time zone, in plain spaces", () => {
+    // 2026-11-29 18:55 UTC
+    const t = Date.UTC(2026, 10, 29, 18, 55) / 1000;
+    expect(recordTime(t, "UTC")).toBe("Sun 29 Nov 2026, 18:55 UTC");
+    expect(recordTime(t, "America/New_York")).toBe("Sun 29 Nov 2026, 13:55 GMT-5");
+    expect(recordTime(undefined)).toBe("time not available");
+  });
+
+  it("puts a step's time in its own column", () => {
+    const csv = recordCsv([], [{ label: "Payouts released", tx: "t3", time: "Sun 29 Nov 2026, 18:55 UTC" }]);
+    const [, row] = csv.trim().split("\n");
+    expect(row).toContain('"Sun 29 Nov 2026, 18:55 UTC",t3');
   });
 });
 

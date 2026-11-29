@@ -3,12 +3,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { batches, BATCH_SIZE } from "@kickback/core";
+import { useQueryClient } from "@tanstack/react-query";
 import { formatUnits, getAddress } from "viem";
+import { usePublicClient } from "wagmi";
 
 import { GlassCard } from "@/components/ui/GlassCard";
 import { GradientButton } from "@/components/ui/GradientButton";
 
-import { DEFAULT_CHAIN } from "@/config/chains";
+import { readBlockTimes } from "@/lib/web3/chain-time";
+
+import { DEFAULT_CHAIN, DEFAULT_CHAIN_ID } from "@/config/chains";
 
 import { GuestCheck } from "./GuestCheck";
 import { LumaMatch } from "./LumaMatch";
@@ -18,7 +22,14 @@ import { useEventRecord } from "../hooks/useEventRecord";
 import { useLumaBook } from "../hooks/useLumaBook";
 import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
 import { guestStatus } from "../model/guestStatus";
-import { recordCsv, type EventRecord, type RecordCsvRow, type WalletRecord } from "../model/record";
+import {
+  recordBlocks,
+  recordCsv,
+  recordTime,
+  type EventRecord,
+  type RecordCsvRow,
+  type WalletRecord,
+} from "../model/record";
 import { assetText, shortHex } from "../model/view";
 import type { GuestRow, OrganiserState } from "../operations/read";
 import { tx } from "../operations/tx";
@@ -116,6 +127,8 @@ const sameWallet = (a: string | undefined, b: string | undefined) => !!a && !!b 
 export function GuestsScreen() {
   const event = useOrganiserEvent();
   const record = useEventRecord(event.address);
+  const queryClient = useQueryClient();
+  const client = usePublicClient({ chainId: DEFAULT_CHAIN_ID });
   const luma = useLumaBook(event.address, event.isOwner ? event.account : undefined, event.isOwner);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState(false);
@@ -193,7 +206,7 @@ export function GuestsScreen() {
           openCases: info.openCases,
         }
       : undefined;
-  const statusOfRow = (g: GuestRow) => guestStatus(g, info.phase, closed !== undefined, payOf(g.wallet));
+  const statusOfRow = (g: GuestRow) => guestStatus(g, info.phase, closed !== undefined, payOf(g.wallet), now);
   // the record is built from a fresh read of both the status and the logs, in that order, so the logs are never
   // older than the status they explain
   const download = async () => {
@@ -206,13 +219,26 @@ export function GuestsScreen() {
         setDownloadError(true);
         return;
       }
-      saveRecord(o.data, rr.data);
+      // every transaction's block time: a record kept for the accounts says when each payment happened
+      let times: Map<bigint, number>;
+      try {
+        if (!client) throw new Error("No RPC");
+        times = await readBlockTimes(queryClient, client, DEFAULT_CHAIN_ID, recordBlocks(rr.data));
+      } catch {
+        // never a file with some times silently missing
+        setDownloadError(true);
+        return;
+      }
+      saveRecord(o.data, rr.data, times);
     } finally {
       setDownloading(false);
     }
   };
-  const saveRecord = (d: OrganiserState, r: EventRecord) => {
+  const saveRecord = (d: OrganiserState, r: EventRecord, times: Map<bigint, number>) => {
     const info = d.event;
+    const timeAt = (block: bigint) => recordTime(times.get(block));
+    // a transaction with its time: "Sun 29 Nov 2026, 18:55 GMT: https://…/tx/0x…"
+    const txAt = (e: { tx: string; block: bigint }) => `${timeAt(e.block)}: ${txUrl(e.tx)}`;
     const guests = d.guests;
     const now = Math.max(d.now, event.now ?? 0);
     const closed = info.phase === 3 || (info.phase === 0 && now > info.claimDeadline);
@@ -231,6 +257,7 @@ export function GuestsScreen() {
               openCases: info.openCases,
             }
           : undefined,
+        now,
       );
     const splitAmong = (h: { attendees: bigint; openCases: bigint }) =>
       `${h.attendees} ${h.attendees === 1n ? "attendee" : "attendees"}${h.openCases > 0n ? ` and ${h.openCases} open ${h.openCases === 1n ? "case" : "cases"}` : ""}`;
@@ -276,7 +303,7 @@ export function GuestsScreen() {
                   : p.kind === "refund"
                     ? "refunded by the contract"
                     : "paid by the contract";
-      return `${exact(p.amount, p.eth)} to ${p.to}, ${how}: ${txUrl(p.tx)}`;
+      return `${exact(p.amount, p.eth)} to ${p.to}, ${how} on ${timeAt(p.block)}: ${txUrl(p.tx)}`;
     };
     const money = (rec: WalletRecord | undefined, wallet: string) => {
       const refunds = rec?.payments.filter((p) => p.kind === "refund") ?? [];
@@ -292,7 +319,8 @@ export function GuestsScreen() {
     };
     const failedNotes = (rec: WalletRecord | undefined) =>
       (rec?.failed ?? []).map(
-        (f) => `A payment of ${exact(f.amount, f.eth)} was refused by the wallet and kept claimable: ${txUrl(f.tx)}`,
+        (f) =>
+          `A payment of ${exact(f.amount, f.eth)} was refused by the wallet on ${timeAt(f.block)} and kept claimable: ${txUrl(f.tx)}`,
       );
     const rows: RecordCsvRow[] = [...guests].map((g) => {
       const rec = recOf(g.wallet);
@@ -322,11 +350,11 @@ export function GuestsScreen() {
         wallet: g.wallet,
         status,
         deposit: exact(info.depositAmount),
-        depositTx: rec?.deposit ? txUrl(rec.deposit.tx) : undefined,
-        listedTx: added ? txUrl(added.tx) : undefined,
+        depositTx: rec?.deposit ? txAt(rec.deposit) : undefined,
+        listedTx: added ? txAt(added) : undefined,
         ...money(rec, g.wallet),
         challengeFee: c ? `${formatUnits(c.fee, 18)} ETH` : undefined,
-        challengeTx: c ? txUrl(c.tx) : undefined,
+        challengeTx: c ? txAt(c) : undefined,
         answer: !answer
           ? c
             ? lapsed
@@ -340,7 +368,7 @@ export function GuestsScreen() {
               : answer.kind === "unanswered"
                 ? "Accepted unanswered"
                 : "Accepted",
-        answerTx: answer ? txUrl(answer.tx) : undefined,
+        answerTx: answer ? txAt(answer) : undefined,
         ruling: c?.resolved
           ? c.resolved.ruling === 1
             ? "Came"
@@ -360,15 +388,15 @@ export function GuestsScreen() {
                   })`
                 : "Not ruled yet"
             : undefined,
-        settledTx: c?.resolved ? txUrl(c.resolved.tx) : undefined,
+        settledTx: c?.resolved ? txAt(c.resolved) : undefined,
         // the case's own match transaction, under the same header as on the matcher's row
-        klerosTxs: answer?.kind === "kleros" ? txUrl(answer.tx) : undefined,
+        klerosTxs: answer?.kind === "kleros" ? txAt(answer) : undefined,
         notes: [
-          ...(added?.how === "late" ? [`Added to the list after it was closed: ${txUrl(added.tx)}`] : []),
+          ...(added?.how === "late" ? [`Added to the list after it was closed on ${txAt(added)}`] : []),
           ...failedNotes(rec),
           ...(c?.heldSplit
             ? [
-                `Their held share was split among the ${splitAmong(c.heldSplit)} (${exact(c.heldSplit.each)} each), transaction ${txUrl(c.heldSplit.tx)}`,
+                `Their held share was split among the ${splitAmong(c.heldSplit)} (${exact(c.heldSplit.each)} each) on ${timeAt(c.heldSplit.block)}, transaction ${txUrl(c.heldSplit.tx)}`,
               ]
             : []),
         ].join(" | "),
@@ -397,11 +425,11 @@ export function GuestsScreen() {
                 : "Other wallet",
           ...money(rec, key),
           klerosFee: n ? `${formatUnits(sum(rec.klerosFees), 18)} ETH` : undefined,
-          klerosTxs: rec.klerosFees.map((f) => txUrl(f.tx)).join(" "),
+          klerosTxs: rec.klerosFees.map((f) => txAt(f)).join(" | "),
           notes: [
             ...rec.klerosFees.map(
               (f) =>
-                `Paid the ${formatUnits(f.amount, 18)} ETH Kleros fee for ${f.staker} (case ${f.caseId}): ${txUrl(f.tx)}`,
+                `Paid the ${formatUnits(f.amount, 18)} ETH Kleros fee for ${f.staker} (case ${f.caseId}) on ${txAt(f)}`,
             ),
             ...failedNotes(rec),
           ].join(" | "),
@@ -511,7 +539,12 @@ export function GuestsScreen() {
         const y = b.step.block ?? 0n;
         return x < y ? -1 : x > y ? 1 : a.i - b.i;
       })
-      .map(({ step: { label, detail, tx } }) => ({ label, ...(detail !== undefined ? { detail } : {}), tx }));
+      .map(({ step: { label, detail, tx, block } }) => ({
+        label,
+        ...(detail !== undefined ? { detail } : {}),
+        tx,
+        ...(block !== undefined && tx ? { time: timeAt(block) } : {}),
+      }));
     const blob = new Blob([recordCsv([...rows, ...others], steps)], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);

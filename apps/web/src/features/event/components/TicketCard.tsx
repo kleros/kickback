@@ -274,7 +274,7 @@ export const TicketCard = forwardRef<HTMLElement, TicketCardProps>(function Tick
                 ·
               </span>
             )}
-            <Link className="kb-link" href={lumaUrl} target="_blank" rel="noopener noreferrer">
+            <Link className="kb-link kb-tap" href={lumaUrl} target="_blank" rel="noopener noreferrer">
               Back to Luma
               <ExternalIcon size={14} />
             </Link>

@@ -625,4 +625,94 @@ describe("depositState, round 7 fixes", () => {
       expect(view.lines[0]?.link).toBeDefined();
     }
   });
+
+  describe("a finished release, settle or ruling from the card", () => {
+    const HASH = `0x${"ab".repeat(32)}` as const;
+    const claim = galleryInput("claim");
+    const done = (action: "release" | "resolve" | "settle" | "execute", over: Partial<DepositInput> = {}) =>
+      depositState({
+        ...claim,
+        moneySend: {
+          account: claim.wallet.address,
+          action,
+          status: "success",
+          hash: HASH,
+          joins: action === "resolve",
+          finishedAt: claim.wallNow,
+        },
+        ...over,
+      });
+    it.each([
+      ["release", "Payouts released."],
+      ["resolve", "You joined the list."],
+      ["settle", "Kleros case settled."],
+      ["execute", "Ruling recorded."],
+    ] as const)("%s: notes it with its transaction above the next state", (action, text) => {
+      const view = done(action);
+      expect(view.key).toBe("claim");
+      expect(view.lines[0]?.text).toBe(text);
+      expect(view.lines[0]?.link?.href).toBe(`https://etherscan.io/tx/${HASH}`);
+      // two lines at most: the card keeps its height
+      expect(view.lines.length).toBeLessThanOrEqual(2);
+    });
+    it.each(["release", "resolve", "settle", "execute"] as const)("%s: not for another wallet", (action) => {
+      const view = depositState({
+        ...claim,
+        moneySend: {
+          account: "0x00000000000000000000000000000000000000b0",
+          action,
+          status: "success",
+          hash: HASH,
+          finishedAt: claim.wallNow,
+        },
+      });
+      expect(JSON.stringify(view.lines)).not.toContain(HASH);
+    });
+    it.each(["release", "resolve", "settle", "execute"] as const)("%s: not beside an error", (action) => {
+      const view = done(action, { guest: { ...claim.guest! } });
+      const errView = depositState({
+        ...claim,
+        moneySend: { account: claim.wallet.address, action: "claim", status: "error", errorKind: "refused" },
+      });
+      expect(errView.lines.some((l) => l.tone === "err")).toBe(true);
+      expect(JSON.stringify(errView.lines)).not.toContain(HASH);
+      expect(view.lines[0]?.link).toBeDefined();
+    });
+    it("is gone a few minutes later", () => {
+      const view = done("release", { wallNow: claim.wallNow + 6 * 60_000 });
+      expect(JSON.stringify(view.lines)).not.toContain("Payouts released.");
+    });
+  });
+
+  describe("the organiser's own card after the release", () => {
+    const org = (over: Partial<DepositInput>) =>
+      depositState({ ...galleryInput("organiser"), phase: 2, allPaid: false, ...over }).lines[0]?.text;
+    it("points to a ruled case to settle, then to a held share, then to the organiser page", () => {
+      expect(org({ openCases: 2, ruledCases: 1 })).toBe(
+        "Payouts have been released. Kleros has ruled on a case: settle it on the organiser page.",
+      );
+      expect(org({ openCases: 2, ruledCases: 2 })).toBe(
+        "Payouts have been released. Kleros has ruled on 2 cases: settle them on the organiser page.",
+      );
+      expect(org({ openCases: 1, ruledCases: 0 })).toBe(
+        "Payouts have been released. A share is held for a Kleros case.",
+      );
+      expect(org({ openCases: 3 })).toBe("Payouts have been released. Shares are held for 3 Kleros cases.");
+      expect(org({ openCases: 0 })).toBe("Payouts have been released. Track them on the organiser page.");
+    });
+  });
+
+  it("an organiser left off their own list is pointed to the Attendance tab, never to a paid challenge", () => {
+    const b = galleryInput("challenge");
+    const view = depositState({
+      ...b,
+      organiser: true,
+      organiserAttendanceHref: "/organise/0xabc/attendance",
+    });
+    expect(view.key).toBe("organiser");
+    expect(view.action).toBe("none");
+    expect(view.lines[0]?.text).toBe("You organise this event and are not on the list.");
+    expect(view.lines[1]?.link?.href).toBe("/organise/0xabc/attendance");
+    expect(view.lines.length).toBeLessThanOrEqual(2);
+  });
 });

@@ -154,3 +154,36 @@ export function zoneLabel(zone: string, unix: number): string {
     return zone;
   }
 }
+
+/**
+ * Whether a wall-clock "2026-11-24T18:00" happens in `zone`: false for a time skipped when the clocks go forward
+ * (01:30 on the spring-forward night in London), which zonedUnix would silently move later. Also catches 30-minute
+ * gaps and whole skipped days. True for an unparsable value (other checks report it).
+ */
+export function wallClockExists(value: string, zone: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value);
+  if (!m) return true;
+  const unix = zonedUnix(value, zone);
+  if (!Number.isFinite(unix)) return true;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).formatToParts(new Date(unix * 1000));
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+    return (
+      get("year") === +m[1]! &&
+      get("month") === +m[2]! &&
+      get("day") === +m[3]! &&
+      get("hour") === +m[4]! &&
+      get("minute") === +m[5]!
+    );
+  } catch {
+    return true;
+  }
+}

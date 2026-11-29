@@ -112,6 +112,10 @@ function LoadedEvent({ event, from }: { event: KickbackEvent; from?: string }) {
         casesSent={event.casesSent}
         releasedAt={releasedAt}
         onDeposit={backToCard}
+        // a token's first step is the allowance: the closing button says what the card's button does
+        ctaLabel={
+          controller.view.key === "approve" ? `Allow ${amount} ${event.symbol}` : `Deposit ${amount} ${event.symbol}`
+        }
         depositOpen={
           controller.depositOpen && ["rest", "nowallet", "connect", "approve", "ready"].includes(controller.view.key)
         }

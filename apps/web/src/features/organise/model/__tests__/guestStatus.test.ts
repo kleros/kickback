@@ -42,4 +42,30 @@ describe("guestStatus", () => {
     );
     expect(guestStatus(row, 2, false, { sharePaid: 10n, payoutShare: 10n, openCases: 0 }).text).toBe("Came · paid");
   });
+
+  it("says a challenge was not answered in time once its answer time is over", () => {
+    const row: GuestRow = {
+      wallet: W,
+      status: 1,
+      attended: false,
+      challenge: challenge({ state: 1, matchEndsAt: 100 }),
+    };
+    expect(guestStatus(row, 1, false, undefined, 100).text).toBe("Challenged");
+    expect(guestStatus(row, 1, false, undefined, 101).text).toBe(
+      "Not answered in time · added when payouts are released",
+    );
+    expect(guestStatus(row, 1, false).text).toBe("Challenged");
+  });
+
+  it("says why a settled Kleros case left the guest off the list, before the release too", () => {
+    const row = (ruling: number): GuestRow => ({
+      wallet: W,
+      status: 1,
+      attended: false,
+      challenge: challenge({ state: 3, ruling }),
+    });
+    expect(guestStatus(row(2), 1, false).text).toBe("Not on the list (challenge lost at Kleros)");
+    expect(guestStatus(row(0), 1, false).text).toBe("Not on the list (Kleros did not rule either way)");
+    expect(guestStatus(row(2), 2, false).text).toBe("Did not come (challenge lost at Kleros) · deposit shared");
+  });
 });

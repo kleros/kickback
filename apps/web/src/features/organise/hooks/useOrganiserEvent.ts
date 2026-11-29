@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { presenceEventAbi } from "@kickback/contracts";
 import { errorText, revertName } from "@kickback/core";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { isAddressEqual, type Address, type Hash } from "viem";
+import { isAddressEqual, type Address, type Hash, type TransactionReceipt } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
 
 import { EventRefused } from "@/lib/presence";
@@ -177,7 +177,8 @@ export function useOrganiserEventSource(address: Address) {
   const run = (
     label: string,
     request: () => Request | Promise<Request>,
-    success: string,
+    /** Or worked out from the receipt (who a batch actually paid). */
+    success: string | ((receipt: TransactionReceipt) => string),
     onSent?: () => void,
     /** Plain words for a contract refusal this action can meet, by its custom error ("TooLate"). */
     refusals?: Record<string, string>,
@@ -201,7 +202,12 @@ export function useOrganiserEventSource(address: Address) {
       { expectedAccount: sender, prepare: async () => await request() },
       {
         onSuccess: (receipt) => {
-          setDone({ text: success, tx: receipt.transactionHash, origin, account: sender });
+          setDone({
+            text: typeof success === "function" ? success(receipt) : success,
+            tx: receipt.transactionHash,
+            origin,
+            account: sender,
+          });
           onSent?.();
         },
         onError: (e) => {

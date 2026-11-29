@@ -20,6 +20,27 @@ export function projectedShare(info: Info, challenges: readonly Challenge[], tic
   return { pool, shares, attendees, waiting, share };
 }
 
+/**
+ * Each attendee's share after the release once `lostRuled` ruled cases that went against the guest (or that Kleros
+ * would not rule on) are settled, one at a time as the contract does: each settle takes the case out of
+ * `openCases`, then splits its held share among the attendees and the cases still open.
+ */
+export function shareAfterSettling(share: bigint, attendeeCount: number, openCases: number, lostRuled: number) {
+  let next = share;
+  let open = openCases;
+  for (let i = 0; i < lostRuled && open > 0; i++) {
+    open -= 1;
+    const ways = attendeeCount + open;
+    if (ways <= 0) break;
+    next += next / BigInt(ways);
+  }
+  return next;
+}
+
+/** Ruled cases whose settle splits their held share among the attendees: "did not come", or no ruling (0). */
+export const lostRuledCount = (challenges: readonly { state: number; isRuled?: boolean; ruling?: number }[]) =>
+  challenges.filter((c) => c.state === 2 && c.isRuled === true && (c.ruling === 0 || c.ruling === 2)).length;
+
 const attendeesText = (n: number) => `${n} ${n === 1 ? "attendee" : "attendees"}`;
 const isAre = (n: number) => (n === 1 ? "is" : "are");
 

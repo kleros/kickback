@@ -357,6 +357,7 @@ export const RECORD_COLUMNS = [
   ["challengeBack", "Challenge money back"],
   ["challengeTxs", "Challenge money transactions"],
   ["notes", "Notes"],
+  ["time", "Time"],
   ["stepTx", "Event transaction"],
 ] as const;
 
@@ -365,16 +366,75 @@ export type RecordCsvRow = Partial<Record<(typeof RECORD_COLUMNS)[number][0], st
 /** The record as a CSV an organiser can keep or send: one row per wallet, then the event-wide steps. */
 export function recordCsv(
   rows: readonly RecordCsvRow[],
-  steps: readonly { label: string; detail?: string; tx: string }[],
+  steps: readonly { label: string; detail?: string; tx: string; time?: string }[],
 ) {
   const lines = [
     RECORD_COLUMNS.map(([, header]) => header),
     ...rows.map((r) => RECORD_COLUMNS.map(([key]) => r[key] ?? "")),
     ...steps.map((s) =>
       RECORD_COLUMNS.map(([key]) =>
-        key === "name" ? s.label : key === "status" ? (s.detail ?? "") : key === "stepTx" ? s.tx : "",
+        key === "name"
+          ? s.label
+          : key === "status"
+            ? (s.detail ?? "")
+            : key === "stepTx"
+              ? s.tx
+              : key === "time"
+                ? (s.time ?? "")
+                : "",
       ),
     ),
   ];
   return lines.map((line) => line.map(csvCell).join(",")).join("\n") + "\n";
+}
+
+/**
+ * A block's time for the record, in this device's time zone with the zone named and the year shown, in plain
+ * spaces (a CSV cell): "Sun 29 Nov 2026, 18:55 GMT". `zone` is for tests.
+ */
+export function recordTime(unix: number | undefined, zone?: string): string {
+  if (unix === undefined || !Number.isFinite(unix) || unix <= 0) return "time not available";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "short",
+    ...(zone ? { timeZone: zone } : {}),
+  }).formatToParts(new Date(unix * 1000));
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    (parts.find((p) => p.type === type)?.value ?? "").replace(/\s/g, " ");
+  return `${part("weekday")} ${part("day")} ${part("month")} ${part("year")}, ${part("hour")}:${part("minute")} ${part("timeZoneName")}`;
+}
+
+/** Every block the record names a transaction in: the downloaded record reads their times. */
+export function recordBlocks(r: EventRecord): bigint[] {
+  const blocks: bigint[] = [];
+  const add = (e: { block: bigint } | undefined) => {
+    if (e) blocks.push(e.block);
+  };
+  for (const w of r.wallets.values()) {
+    add(w.deposit);
+    add(w.rejected);
+    add(w.added);
+    w.payments.forEach(add);
+    w.failed.forEach(add);
+    w.klerosFees.forEach(add);
+    if (w.challenge) {
+      add(w.challenge);
+      add(w.challenge.answer);
+      add(w.challenge.resolved);
+      add(w.challenge.heldSplit);
+    }
+  }
+  add(r.created);
+  r.handovers.forEach(add);
+  r.attendanceTxs.forEach(add);
+  add(r.listClosed);
+  add(r.released);
+  add(r.cancelled);
+  return blocks;
 }

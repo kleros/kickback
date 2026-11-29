@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 
+import { presenceEventAbi } from "@kickback/contracts";
 import { BATCH_SIZE } from "@kickback/core";
-import { getAddress, zeroAddress } from "viem";
+import { getAddress, parseEventLogs, zeroAddress, type Address, type TransactionReceipt } from "viem";
 import { usePublicClient } from "wagmi";
 
 import { GlassCard } from "@/components/ui/GlassCard";
@@ -20,7 +21,7 @@ import { Addr, ConfirmDialog, Figures, TxLink } from "./parts";
 import { useEventRecord } from "../hooks/useEventRecord";
 import { useLumaBook } from "../hooks/useLumaBook";
 import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
-import { projectedShare, unpaidLede } from "../model/payout";
+import { lostRuledCount, projectedShare, shareAfterSettling, unpaidLede } from "../model/payout";
 import { heldSplitCount, type Payment } from "../model/record";
 import { assetText, ethText, shortHex, TYPED_WORDS, when } from "../model/view";
 import { tx } from "../operations/tx";
@@ -34,10 +35,12 @@ const left = (from: number, to: number) => {
   return m >= 60 ? (m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min left` : `${m / 60} h left`) : `${m} min left`;
 };
 
-/** Note parts joined with "; ", the first one capitalised; undefined when there are none. */
-const noteText = (parts: readonly (string | false | 0 | undefined | null)[]) => {
-  const n = parts.filter(Boolean).join("; ");
-  return n ? n[0]!.toUpperCase() + n.slice(1) : undefined;
+/** Note parts as short, complete sentences: each capitalised and ending with a full stop; undefined when none. */
+const sentences = (parts: readonly (string | false | 0 | undefined | null)[]) => {
+  const s = parts
+    .filter((p): p is string => !!p)
+    .map((t) => t[0]!.toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : "."));
+  return s.length ? s.join(" ") : undefined;
 };
 
 export function PayoutScreen() {
@@ -96,26 +99,112 @@ export function PayoutScreen() {
   const ruledWho = (r: number | undefined) => (r === 1 ? "it goes to the guest" : "it is split among the attendees");
   // before the release nothing is held yet: a share is set aside only for a case still open when payouts are released
   const beforeRelease = info.phase === 1;
-  const heldNote =
-    info.openCases > 0
-      ? [
-          deciding > 0 &&
-            (beforeRelease
-              ? `${deciding === 1 ? `a share will be held for ${info.openCases === 1 ? "the open Kleros case" : "the case still with Kleros"} if it is still open when payouts are released (it goes` : `${deciding} shares will be held for the ${deciding} cases still with Kleros if they are still open when payouts are released (each goes`} to the guest if they win, or is split among the attendees if they lose)`
-              : `${deciding === 1 ? `a share is held for ${info.openCases === 1 ? "the open Kleros case" : "the case still with Kleros"} (it goes` : `${deciding} shares are held for the ${deciding} cases still with Kleros (each goes`} to the guest if they win, or is split among the attendees if they lose)`),
-          ruledCount > 0 &&
-            (beforeRelease
-              ? ruledCount === 1
-                ? `1 ruled case still counts in the split until it is settled (then ${ruledWho(ruledCases[0]?.ruling)}); settle it before releasing, or a share will be held for it`
-                : `the ${ruledCount} ruled cases still count in the split until they are settled; settle them before releasing, or a share will be held for each`
-              : ruledCount === 1
-                ? `a share is held for 1 ruled case until it is settled (then ${ruledWho(ruledCases[0]?.ruling)})`
-                : `a share is held for each of the ${ruledCount} ruled cases until it is settled`),
-        ]
-          .filter(Boolean)
-          .join("; ") + (deciding > 0 ? ", so this can still rise" : "")
-      : undefined;
+  // a held share can only raise the share: a case still with Kleros, or a ruled case other than "came"
+  const rise = ", so this can rise";
+  const ruledRises = ruledCases.slice(0, ruledCount).some((c) => c.ruling !== 1);
+  const allDeciding = deciding === info.openCases;
+  const decidingText =
+    deciding > 0 &&
+    (beforeRelease
+      ? `if ${
+          deciding === 1
+            ? allDeciding
+              ? "the Kleros case is"
+              : "the Kleros case not ruled yet is"
+            : allDeciding
+              ? `the ${deciding} Kleros cases are`
+              : `the ${deciding} Kleros cases not ruled yet are`
+        } still open at release, a share is held for ${deciding === 1 ? "it" : "each"} (to the guest if they win, else split among the attendees)${rise}`
+      : `${
+          deciding === 1
+            ? allDeciding
+              ? "a share is held for the open Kleros case"
+              : "a share is held for the Kleros case not ruled yet"
+            : allDeciding
+              ? `a share is held for each of the ${deciding} open Kleros cases`
+              : `a share is held for each of the ${deciding} Kleros cases not ruled yet`
+        } (to the guest if they win, else split among the attendees)${rise}`);
+  const ruledText =
+    ruledCount > 0 &&
+    (beforeRelease
+      ? ruledCount === 1
+        ? `settle the ruled case before releasing (then ${ruledWho(ruledCases[0]?.ruling)}), or a share will be held for it`
+        : `settle the ${ruledCount} ruled cases before releasing, or a share will be held for each`
+      : ruledCount === 1
+        ? `a share is held for the ruled case until it is settled (then ${ruledWho(ruledCases[0]?.ruling)})`
+        : `a share is held for each of the ${ruledCount} ruled cases until it is settled`) +
+      (deciding === 0 && ruledRises ? rise : "");
+  const heldParts = info.openCases > 0 ? [decidingText, ruledText] : [];
   const fmt = (units: bigint) => assetText(units, info);
+  /**
+   * A batch to send, re-read just before it goes: only the wallets still owed something. A guest who withdrew (or
+   * an attendee who claimed) since the page was read is left out; with nobody left, nothing is sent.
+   */
+  const stillOwed = async (batch: readonly Address[], none: string) => {
+    const reads = await Promise.all(
+      batch.map((a) =>
+        client!.readContract({ address: info.contract, abi: presenceEventAbi, functionName: "claimable", args: [a] }),
+      ),
+    );
+    const live = batch.filter((_, i) => reads[i]![0] > 0n || reads[i]![1] > 0n);
+    if (live.length === 0) {
+      void event.overview.refetch();
+      throw new Error(none);
+    }
+    return live;
+  };
+  /** The wallets a transaction paid (Paid logs of this event), each counted once. */
+  const paidIn = (receipt: TransactionReceipt) =>
+    new Set(
+      parseEventLogs({ abi: presenceEventAbi, eventName: "Paid", logs: receipt.logs })
+        .filter((l) => l.address.toLowerCase() === info.contract.toLowerCase())
+        .map((l) => l.args.account.toLowerCase()),
+    );
+  /** What a batch send did, from its receipt: who was paid, who had already taken theirs, whose wallet refused. */
+  const batchResult = (
+    receipt: TransactionReceipt,
+    batch: readonly Address[],
+    live: readonly Address[],
+    kind: "refund" | "payout",
+  ) => {
+    const paid = paidIn(receipt);
+    const paidCount = live.filter((a) => paid.has(a.toLowerCase())).length;
+    const skipped = batch.length - live.length;
+    const refused = live.length - paidCount;
+    const people = (n: number) => (kind === "refund" ? guests(n) : attendees(n));
+    const head =
+      kind === "refund"
+        ? paidCount === 0
+          ? "No refund was sent."
+          : paidCount === 1
+            ? "Refund sent to 1 guest."
+            : `Refunds sent to ${guests(paidCount)}.`
+        : paidCount === 0
+          ? "No payment was sent."
+          : `Sent to ${attendees(paidCount)}.`;
+    const already =
+      skipped > 0 ? ` ${people(skipped)} had already ${kind === "refund" ? "withdrawn" : "claimed"}.` : "";
+    const refusedText =
+      refused > 0
+        ? kind === "refund"
+          ? ` ${refused === 1 ? "1 guest's wallet refused its refund; it" : `${refused} guests' wallets refused their refunds; these`} can still be withdrawn on the guest page.`
+          : ` ${refused === 1 ? "1 attendee's wallet refused its payment; it" : `${refused} attendees' wallets refused their payments; these`} can still be claimed on the guest page.`
+        : "";
+    return head + already + refusedText;
+  };
+  // after the release, a ruled case that went against its guest raises every share once settled: settle it first
+  const lostRuled = info.phase === 2 ? lostRuledCount(disputed) : 0;
+  const shareIfSettled =
+    lostRuled > 0 ? shareAfterSettling(info.payoutShare, info.attendeeCount, info.openCases, lostRuled) : undefined;
+  // the release transaction itself returns the Kleros fee of every challenge it accepts unanswered
+  const relTx = record.data?.released?.tx.toLowerCase();
+  const recWallets = record.data ? [...record.data.wallets.values()] : [];
+  const feesReturned = relTx
+    ? recWallets.filter((w) => w.payments.some((p) => p.kind === "challenge" && p.tx.toLowerCase() === relTx)).length
+    : 0;
+  const feesKept = relTx
+    ? recWallets.filter((w) => w.failed.some((f) => f.kind === "challenge" && f.tx.toLowerCase() === relTx)).length
+    : 0;
   const releasedBy = record.data?.released?.by;
   const releasedByName = releasedBy ? luma.nameOf(releasedBy) : undefined;
   const isGuestWallet = (w: string) => data.guests.some((g) => g.wallet.toLowerCase() === w.toLowerCase());
@@ -264,11 +353,20 @@ export function PayoutScreen() {
                   isDisabled={!canActAsAnyone}
                   onPress={() => {
                     const batch = refundBatch;
+                    let live: readonly Address[] = batch;
                     act(
                       "tab",
                       "Refund",
-                      () => tx.distribute(info.contract, batch),
-                      batch.length === 1 ? "Refund sent to 1 guest." : `Refunds sent to ${guests(batch.length)}.`,
+                      async () => {
+                        live = await stillOwed(
+                          batch,
+                          batch.length === 1
+                            ? "This guest has already withdrawn their deposit. Nothing was sent."
+                            : "Every guest in this list has already withdrawn their deposit. Nothing was sent.",
+                        );
+                        return tx.distribute(info.contract, live);
+                      },
+                      (receipt) => batchResult(receipt, batch, live, "refund"),
                     );
                   }}
                 >
@@ -310,9 +408,9 @@ export function PayoutScreen() {
               {
                 label: "Each gets",
                 value: assetText(share, info),
-                note: noteText([
+                note: sentences([
                   info.phase === 1 && shares !== attendeesAfter && `split ${shares} ways`,
-                  heldNote,
+                  ...heldParts,
                   info.phase === 1 && info.openCases === 0 && "can change until payouts are released",
                 ]),
               },
@@ -350,6 +448,8 @@ export function PayoutScreen() {
                       caseUrl(DEFAULT_CHAIN_ID, c.arbitratorDisputeID))
                     : undefined;
                 const canMatch = c.state === 1 && now <= c.matchEndsAt && info.phase === 1;
+                // the organiser's own challenge of their own list: only adding them makes sense, never a Kleros case
+                const selfChallenge = c.wallet.toLowerCase() === info.owner.toLowerCase();
                 const tooLateText = event.isOwner
                   ? "Your time to answer this challenge ended, so this guest will be added when payouts are released. Nothing was sent."
                   : "The organiser's time to answer this challenge ended, so this guest will be added when payouts are released. Nothing was sent.";
@@ -411,7 +511,7 @@ export function PayoutScreen() {
                 // a lost case after the release: its held share was split among the attendees (and the cases still open)
                 const split = steps?.heldSplit;
                 const splitText = split
-                  ? ` The share held for them (${fmt(split.each * (split.attendees + split.openCases))}) was then split among the ${attendees(Number(split.attendees))}${split.openCases > 0n ? ` and the ${Number(split.openCases)} ${split.openCases === 1n ? "case" : "cases"} still with Kleros` : ""}: ${fmt(split.each)} each.`
+                  ? ` The share held for them (${fmt(split.each * (split.attendees + split.openCases))}) was then split among the ${attendees(Number(split.attendees))}${split.openCases > 0n ? ` and the ${Number(split.openCases)} ${split.openCases === 1n ? "case" : "cases"} still open at the time` : ""}: ${fmt(split.each)} each.`
                   : "";
                 // settling a lost case after the release splits its held share: say so before it is sent (the
                 // contract takes this case out of openCases first, then splits)
@@ -471,29 +571,31 @@ export function PayoutScreen() {
                       <span className="og-note">{status}</span>
                     </div>
                     <p className="og-lede">
-                      {c.state === 1 && now <= c.matchEndsAt && now <= info.challengeEndsAt
-                        ? `This guest says they came, and has paid ${ethText(c.deposit)} to challenge. If they did come, add them: they get the fee back. If they did not, send the case to Kleros by paying the same ${ethText(c.deposit)} from your wallet. Kleros jurors then decide, and whichever side wins gets back what is left of the two fees. If you do nothing by ${when(c.matchEndsAt)}, they will be added automatically when payouts are released.`
-                        : c.state === 1 && now <= c.matchEndsAt
-                          ? `This guest says they came, and has paid ${ethText(c.deposit)} to challenge. The time to add guests has passed. If they came, do nothing: they will be added when payouts are released after ${when(c.matchEndsAt)}. If they did not, send the case to Kleros by paying the same ${ethText(c.deposit)} from your wallet before then. Kleros jurors then decide, and whichever side wins gets back what is left of the two fees.`
-                          : c.state === 1
-                            ? `${me && answerer.toLowerCase() === me ? "You" : answerer.toLowerCase() === info.owner.toLowerCase() ? "The organiser" : `The organiser at the time (${shortHex(answerer)})`} did not answer in time, so this guest will be added automatically when payouts are released.`
-                            : c.state === 2
-                              ? ruled
-                                ? c.ruling === 1
-                                  ? `Kleros jurors ruled this guest came. Settle the ruling: they join the list, get back ${ethText(leftOver)} (what is left of the two fees after the Kleros cost) and get ${shareText}.`
-                                  : c.ruling === 2
-                                    ? `Kleros jurors ruled this guest did not come. Settle the ruling: they stay off the list and ${who} ${matcherIsMe ? "get" : "gets"} back ${ethText(leftOver)}.${willSplitText}`
-                                    : `Kleros jurors did not rule either way. Settle the ruling: the guest stays off the list, and the ${ethText(leftOver)} left of the two fees is split in half: ${ethText(half)} to the guest and ${ethText(leftOver - half)} to ${who}.${willSplitText}`
-                                : appeal
-                                  ? appealText
-                                  : "Kleros jurors are deciding. Send your evidence (Luma check-in, photos) on the case page. Once they rule, settle it here."
-                              : !wentToKleros
-                                ? `${steps?.answer?.kind === "added" ? "This guest was added to the list." : steps?.answer?.kind === "unanswered" ? "This guest's challenge was not answered in time, so they were added to the list." : "This guest was added to the list."} Their Kleros fee was returned, and they ${shareClause}.`
-                                : came
-                                  ? `Kleros jurors ruled this guest came. They were added to the list, got back what was left of the two fees (${ethText(leftOver)}), and ${shareClause}.`
-                                  : c.ruling === 0
-                                    ? `Kleros jurors did not rule either way, so the guest stays off the list. What was left of the two fees (${ethText(leftOver)}) was split: ${ethText(half)} went to the guest and ${ethText(leftOver - half)} to ${who}.${splitText}`
-                                    : `Kleros jurors ruled this guest did not come, so they stay off the list. What was left of the two fees (${ethText(leftOver)}) went back to ${who}.${splitText}`}
+                      {c.state === 1 && now <= c.matchEndsAt && selfChallenge
+                        ? `${me === info.owner.toLowerCase() ? "You challenged your own list" : "The organiser challenged their own list"} and paid ${ethText(c.deposit)}. ${now <= info.challengeEndsAt ? `Add ${me === info.owner.toLowerCase() ? "yourself" : "them"} to get the fee back, or` : "If"} nothing is done by ${when(c.matchEndsAt)}, ${me === info.owner.toLowerCase() ? "you are" : "they are"} added when payouts are released.`
+                        : c.state === 1 && now <= c.matchEndsAt && now <= info.challengeEndsAt
+                          ? `This guest says they came, and has paid ${ethText(c.deposit)} to challenge. If they did come, add them: they get the fee back. If they did not, send the case to Kleros by paying the same ${ethText(c.deposit)} from your wallet. Kleros jurors then decide, and whichever side wins gets back what is left of the two fees. If you do nothing by ${when(c.matchEndsAt)}, they will be added automatically when payouts are released.`
+                          : c.state === 1 && now <= c.matchEndsAt
+                            ? `This guest says they came, and has paid ${ethText(c.deposit)} to challenge. The time to add guests has passed. If they came, do nothing: they will be added when payouts are released after ${when(c.matchEndsAt)}. If they did not, send the case to Kleros by paying the same ${ethText(c.deposit)} from your wallet before then. Kleros jurors then decide, and whichever side wins gets back what is left of the two fees.`
+                            : c.state === 1
+                              ? `${me && answerer.toLowerCase() === me ? "You" : answerer.toLowerCase() === info.owner.toLowerCase() ? "The organiser" : `The organiser at the time (${shortHex(answerer)})`} did not answer in time, so this guest will be added automatically when payouts are released.`
+                              : c.state === 2
+                                ? ruled
+                                  ? c.ruling === 1
+                                    ? `Kleros jurors ruled this guest came. Settle the ruling: they join the list, get back ${ethText(leftOver)} (what is left of the two fees after the Kleros cost) and get ${shareText}.`
+                                    : c.ruling === 2
+                                      ? `Kleros jurors ruled this guest did not come. Settle the ruling: they stay off the list and ${who} ${matcherIsMe ? "get" : "gets"} back ${ethText(leftOver)}.${willSplitText}`
+                                      : `Kleros jurors did not rule either way. Settle the ruling: the guest stays off the list, and the ${ethText(leftOver)} left of the two fees is split in half: ${ethText(half)} to the guest and ${ethText(leftOver - half)} to ${who}.${willSplitText}`
+                                  : appeal
+                                    ? appealText
+                                    : "Kleros jurors are deciding. Send your evidence (Luma check-in, photos) on the case page. Once they rule, settle it here."
+                                : !wentToKleros
+                                  ? `${steps?.answer?.kind === "added" ? "This guest was added to the list." : steps?.answer?.kind === "unanswered" ? "This guest's challenge was not answered in time, so they were added to the list." : "This guest was added to the list."} Their Kleros fee was returned, and they ${shareClause}.`
+                                  : came
+                                    ? `Kleros jurors ruled this guest came. They were added to the list, got back what was left of the two fees (${ethText(leftOver)}), and ${shareClause}.`
+                                    : c.ruling === 0
+                                      ? `Kleros jurors did not rule either way, so the guest stays off the list. What was left of the two fees (${ethText(leftOver)}) was split: ${ethText(half)} went to the guest and ${ethText(leftOver - half)} to ${who}.${splitText}`
+                                      : `Kleros jurors ruled this guest did not come, so they stay off the list. What was left of the two fees (${ethText(leftOver)}) went back to ${who}.${splitText}`}
                     </p>
                     {steps && (
                       <p className="og-note flex flex-wrap gap-x-3" data-testid="challenge-txs">
@@ -550,32 +652,34 @@ export function PayoutScreen() {
                                 They came: add them
                               </GradientButton>
                             )}
-                            <GradientButton
-                              className="is-quiet"
-                              isDisabled={!canActAsAnyone}
-                              onPress={() =>
-                                act(
-                                  c.wallet.toLowerCase(),
-                                  "Send to Kleros",
-                                  async () => {
-                                    // the answer time may have ended since the page was read: say so before any upload
-                                    const block = await client!.getBlock();
-                                    if (block.timestamp > BigInt(c.matchEndsAt)) throw new Error(tooLateText);
-                                    // the jurors must be able to read the case: pin its text before it opens
-                                    await publishCase(client!, info.contract, c.wallet);
-                                    return tx.matchChallenge(info.contract, c.wallet, c.deposit);
-                                  },
-                                  `Sent. ${name ? `${name}'s` : "The"} case is now with Kleros.`,
-                                  undefined,
-                                  {
-                                    TooLate: tooLateText,
-                                    WrongChallengeState: "This challenge was already answered. Nothing was sent.",
-                                  },
-                                )
-                              }
-                            >
-                              {`Send to Kleros · ${ethText(c.deposit)}`}
-                            </GradientButton>
+                            {!selfChallenge && (
+                              <GradientButton
+                                className="is-quiet"
+                                isDisabled={!canActAsAnyone}
+                                onPress={() =>
+                                  act(
+                                    c.wallet.toLowerCase(),
+                                    "Send to Kleros",
+                                    async () => {
+                                      // the answer time may have ended since the page was read: say so before any upload
+                                      const block = await client!.getBlock();
+                                      if (block.timestamp > BigInt(c.matchEndsAt)) throw new Error(tooLateText);
+                                      // the jurors must be able to read the case: pin its text before it opens
+                                      await publishCase(client!, info.contract, c.wallet);
+                                      return tx.matchChallenge(info.contract, c.wallet, c.deposit);
+                                    },
+                                    `Sent. ${name ? `${name}'s` : "The"} case is now with Kleros.`,
+                                    undefined,
+                                    {
+                                      TooLate: tooLateText,
+                                      WrongChallengeState: "This challenge was already answered. Nothing was sent.",
+                                    },
+                                  )
+                                }
+                              >
+                                {`Send to Kleros · ${ethText(c.deposit)}`}
+                              </GradientButton>
+                            )}
                           </>
                         )}
                         {waitingFirstRuling && <span className="og-note">Kleros has not ruled yet.</span>}
@@ -672,8 +776,18 @@ export function PayoutScreen() {
                       )}
                     </>
                   ) : null}{" "}
-                  in transaction <TxLink tx={record.data.released.tx} />. Releasing moves no money by itself: each
-                  payment is its own transaction, listed per guest on the Guests tab and in its downloadable record.
+                  in transaction <TxLink tx={record.data.released.tx} />.
+                  {feesReturned + feesKept > 0
+                    ? `${
+                        feesReturned > 0
+                          ? ` This transaction also returned the Kleros fee to ${feesReturned === 1 ? "one guest whose challenge was" : `${feesReturned} guests whose challenges were`} not answered in time.`
+                          : ""
+                      }${
+                        feesKept > 0
+                          ? ` ${feesKept === 1 ? "One guest's wallet" : `${feesKept} guests' wallets`} refused the returned fee, so it can still be claimed on the guest page.`
+                          : ""
+                      } Every other payment is its own transaction, listed per guest on the Guests tab and in its downloadable record.`
+                    : " Releasing moves no money by itself: each payment is its own transaction, listed per guest on the Guests tab and in its downloadable record."}
                 </p>
               )}
               <p className="og-lede" data-testid="payout-lede">
@@ -699,6 +813,11 @@ export function PayoutScreen() {
                       </li>
                     ))}
                   </ul>
+                  {shareIfSettled !== undefined && (
+                    <p className="og-note" data-testid="settle-first">
+                      {`Settle the ${lostRuled === 1 ? "ruled Kleros case" : `${lostRuled} ruled Kleros cases`} above first: each share then rises to ${fmt(shareIfSettled)}, so this send pays everyone in full.`}
+                    </p>
+                  )}
                   {data.unpaid.length > toSend.length && (
                     <p className="og-note">{`One transaction pays the first ${toSend.length} listed; send again for the rest.`}</p>
                   )}
@@ -707,11 +826,20 @@ export function PayoutScreen() {
                       isDisabled={!canActAsAnyone}
                       onPress={() => {
                         const batch = toSend;
+                        let live: readonly Address[] = batch;
                         act(
                           "tab",
                           "Send",
-                          () => tx.distribute(info.contract, batch),
-                          `Sent to ${attendees(batch.length)}.`,
+                          async () => {
+                            live = await stillOwed(
+                              batch,
+                              batch.length === 1
+                                ? "This attendee has already claimed their payout. Nothing was sent."
+                                : "Every attendee in this list has already claimed their payout. Nothing was sent.",
+                            );
+                            return tx.distribute(info.contract, live);
+                          },
+                          (receipt) => batchResult(receipt, batch, live, "payout"),
                         );
                       }}
                     >
@@ -746,13 +874,17 @@ export function PayoutScreen() {
           isOpen
           title="Release payouts"
           intro={
-            info.openCases === 1
+            (info.openCases === 1
               ? ruledCount === 1
-                ? `This splits the deposits among the attendees and holds one share for the Kleros case that has been ruled but not settled yet. Once it is settled, ${ruledWho(ruledCases[0]?.ruling)}. It cannot be undone.`
-                : "This splits the deposits among the attendees and holds one share for the open Kleros case. If the guest wins, they join the attendees and get that share; if they lose, it is split among the attendees. It cannot be undone."
+                ? `This splits the deposits among the attendees and holds one share for the Kleros case that has been ruled but not settled yet. Once it is settled, ${ruledWho(ruledCases[0]?.ruling)}.`
+                : "This splits the deposits among the attendees and holds one share for the open Kleros case. If the guest wins, they join the attendees and get that share; if they lose, it is split among the attendees."
               : info.openCases > 1
-                ? `This splits the deposits among the attendees and holds one share for each of the ${info.openCases} Kleros cases${ruledCount > 0 ? ` (${ruledCount} ruled, waiting to be settled)` : ""}. If a guest wins their case, they join the attendees and get that share; if they lose, it is split among the attendees. It cannot be undone.`
-                : "This splits all the deposits among the attendees. It cannot be undone."
+                ? `This splits the deposits among the attendees and holds one share for each of the ${info.openCases} Kleros cases${ruledCount > 0 ? ` (${ruledCount} ruled, waiting to be settled)` : ""}. If a guest wins their case, they join the attendees and get that share; if they lose, it is split among the attendees.`
+                : "This splits all the deposits among the attendees.") +
+            (expired.length > 0
+              ? ` It also sends the Kleros fee back to ${expired.length === 1 ? "the guest whose challenge was" : `the ${expired.length} guests whose challenges were`} not answered in time.`
+              : "") +
+            " It cannot be undone."
           }
           words={[TYPED_WORDS.pay]}
           figures={[

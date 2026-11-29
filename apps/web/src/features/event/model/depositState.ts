@@ -152,6 +152,8 @@ export interface DepositInput {
     errorKind?: SendErrorKind;
     /** Set once the wallet has signed: the transaction is confirming. */
     hash?: Hash;
+    /** Date.now() when the send confirmed: its success line shows for a few minutes after. */
+    finishedAt?: number;
   };
   /** Phase 1 after the challenge window: whether payouts can be released now, and with which expired challenges. */
   release?: { expired: readonly Address[]; blocked: boolean; pending?: number };
@@ -237,6 +239,8 @@ export interface DepositInput {
   attendeeCount?: number;
   /** The organiser page of this event. */
   organiserHref?: string;
+  /** The organiser's Attendance tab of this event, where they can add guests left off (themselves too). */
+  organiserAttendanceHref?: string;
   /** The event's HeldShareSplit amounts added together: what each attendee got on top of the released share. */
   heldSplit?: bigint;
   /** How many held shares were split (HeldShareSplit logs with a non-zero amount). */
@@ -332,10 +336,20 @@ function organiserLine(input: DepositInput): string {
     return nobodyLeft
       ? `You cancelled this event. ${none}`
       : "You cancelled this event. Guests can withdraw their full deposits.";
-  if (input.phase === 2)
-    return input.allPaid
-      ? "Payouts have been released and every attendee has been paid."
-      : "Payouts have been released. Track them on the organiser page.";
+  if (input.phase === 2) {
+    if (input.allPaid) return "Payouts have been released and every attendee has been paid.";
+    const open = input.openCases ?? 0;
+    const ruled = Math.min(input.ruledCases ?? 0, open);
+    if (ruled > 0)
+      return ruled === 1
+        ? "Payouts have been released. Kleros has ruled on a case: settle it on the organiser page."
+        : `Payouts have been released. Kleros has ruled on ${ruled} cases: settle them on the organiser page.`;
+    if (open > 0)
+      return open === 1
+        ? "Payouts have been released. A share is held for a Kleros case."
+        : `Payouts have been released. Shares are held for ${open} Kleros cases.`;
+    return "Payouts have been released. Track them on the organiser page.";
+  }
   if (input.phase === 1) {
     if (input.challengeEndsAt && now <= input.challengeEndsAt)
       return (input.answerable ?? input.waitingChallenges ?? 0) > 0
@@ -434,7 +448,41 @@ export const depositsOpen = (phase: number, eventEnd: number, chainNow: number |
   phase === 0 && chainNow !== undefined && chainNow < eventEnd;
 
 /** The deposit card's state, from everything the page knows. Earlier rules win. */
+/** How long a finished release, settle or ruling stays noted on the card. */
+const SUCCESS_LINE_MS = 5 * 60_000;
+
+/**
+ * The card for the connected wallet. A release, settle or ruling the wallet just sent from this card is noted in a
+ * short line with its transaction, above the next state's first line (two lines, so the card keeps its height).
+ */
 export function depositState(input: DepositInput): DepositView {
+  const view = depositViewInner(input);
+  const ms = input.moneySend;
+  const mine =
+    !!ms?.account && !!input.wallet.address && ms.account.toLowerCase() === input.wallet.address.toLowerCase();
+  if (!mine || input.wallet.status !== "connected" || ms.status !== "success" || !ms.hash) return view;
+  if (!(["release", "resolve", "settle", "execute"] as MoneyAction[]).includes(ms.action)) return view;
+  if (ms.finishedAt !== undefined && input.wallNow - ms.finishedAt > SUCCESS_LINE_MS) return view;
+  if (view.key === "signing" || view.key === "earlier" || view.receipt || view.lines.some((l) => l.tone === "err"))
+    return view;
+  const text =
+    ms.action === "release"
+      ? "Payouts released."
+      : ms.action === "execute"
+        ? "Ruling recorded."
+        : ms.action === "settle"
+          ? "Kleros case settled."
+          : ms.joins
+            ? "You joined the list."
+            : "Ruling settled.";
+  const href = txHref(input.explorer, ms.hash);
+  const line: StatusLine = href
+    ? { text, tone: "pri", link: { label: "Transaction", href } }
+    : { text: `${text} Transaction ${ms.hash.slice(0, 6)}…${ms.hash.slice(-4)}.`, tone: "pri" };
+  return { ...view, lines: [line, ...view.lines].slice(0, 2) };
+}
+
+function depositViewInner(input: DepositInput): DepositView {
   const { amount, asset, chain, wallet, history, explorer } = input;
   const isToken = asset.token !== undefined;
   const sym = asset.symbol;
@@ -471,7 +519,8 @@ export function depositState(input: DepositInput): DepositView {
       text: listDue ? `The organiser confirms who came by ${listDue}.` : "Next, the organiser confirms who came.",
       tone: "pri",
     },
-    { text: "Left off the list? You can challenge." },
+    // the organiser adds themselves for free on the Attendance tab: never a paid challenge of their own list
+    { text: input.organiser ? "You can add yourself to the list." : "Left off the list? You can challenge." },
   ];
   // once the event has ended, Luma approval is over: the card keeps the proof and says what comes next
   const done = (tx: Hash, when?: number): DepositView => ({
@@ -1041,7 +1090,9 @@ export function depositState(input: DepositInput): DepositView {
           {
             text: listDue ? `The organiser confirms who came by ${listDue}.` : "The organiser is confirming who came.",
           },
-          { text: "Left off the list? You can challenge." },
+          input.organiser
+            ? { text: "You can add yourself on the Attendance tab." }
+            : { text: "Left off the list? You can challenge." },
         ],
         amount,
         undefined,
@@ -1054,6 +1105,26 @@ export function depositState(input: DepositInput): DepositView {
         button: "Loading",
         glyph: "arc",
         status: false,
+      };
+    // the organiser left off their own list adds themselves for free: no Kleros fee to dispute their own list
+    if (!windowOver && input.organiser)
+      return {
+        ...readOnly(
+          "organiser",
+          "Not on the attendance list",
+          [
+            { text: "You organise this event and are not on the list.", tone: "warn" },
+            input.organiserAttendanceHref
+              ? {
+                  text: `Add yourself by ${timeText(input.challengeEndsAt)}`,
+                  link: { label: "Attendance tab", href: input.organiserAttendanceHref },
+                }
+              : { text: `Add yourself on the Attendance tab by ${timeText(input.challengeEndsAt)}.` },
+          ],
+          amount,
+          undefined,
+          "Organiser's wallet",
+        ),
       };
     if (!windowOver) {
       const cost = input.challengeDeposit ?? 0n;

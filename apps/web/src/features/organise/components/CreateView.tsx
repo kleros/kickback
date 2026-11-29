@@ -14,6 +14,7 @@ import {
   withHttps,
 } from "@kickback/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getAccount } from "@wagmi/core";
 import {
   erc20Abi,
   formatEther,
@@ -22,8 +23,10 @@ import {
   maxUint256,
   parseEventLogs,
   parseUnits,
+  isAddressEqual,
   type Address,
   type Hash,
+  type TransactionReceipt,
 } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
 
@@ -34,6 +37,7 @@ import { isShowableTime, zonedDateText } from "@/utils/time";
 
 import { isSendBusy, sentTxStore, useSend, useSendHolder, useSentTx } from "@/lib/web3/send";
 import { useRestoringWallet } from "@/lib/web3/useRestoringWallet";
+import { wagmiConfig } from "@/lib/web3/wagmi";
 
 import { DEFAULT_CHAIN, DEFAULT_CHAIN_ID } from "@/config/chains";
 import { paths } from "@/config/paths";
@@ -41,7 +45,7 @@ import { PROTOCOL } from "@/config/protocol";
 
 import { ErrorLine, Primary, TxLink } from "./parts";
 import { gate } from "../model/shared";
-import { browserZone, eventZone, zonedUnix, zoneLabel, zoneList } from "../model/zone";
+import { browserZone, eventZone, wallClockExists, zonedUnix, zoneLabel, zoneList } from "../model/zone";
 import { tx } from "../operations/tx";
 
 /** "2026-11-24T18:00" in the browser's zone, for a datetime-local input. */
@@ -78,7 +82,7 @@ function defaultDates(now = new Date()) {
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]+/g;
 
 /** A thousands separator ("1,000", "12,500"): never read as a decimal comma, which could be off by 1000 times. */
-const THOUSANDS = /^[1-9]\d{0,2}(,\d{3})+$/;
+const THOUSANDS = /^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/;
 
 function initialForm() {
   return {
@@ -174,11 +178,15 @@ export function CreateScreen() {
   const [error, setError] = useState<{ text: string; at: number } | null>(null);
   // a message belongs to the wallet that sent it: drop it on Disconnect or an account switch
   const accountKey = address?.toLowerCase();
-  // this visit's own create, once the wallet gave its hash: "Waiting for confirmation (0x…)" under the button
-  const [mineSent, setMineSent] = useState<Hash | null>(null);
+  // this visit's creates, one per wallet that sent one (a create belongs to the wallet that sent it, like every
+  // send): its hash once the wallet gave it ("Waiting for confirmation (0x…)"), and whether it is confirmed
+  const [creates, setCreates] = useState<Record<string, { hash?: Hash; created?: boolean }>>({});
+  const mineCreate = accountKey ? creates[accountKey] : undefined;
+  const mineSent = mineCreate?.hash ?? null;
+  // the connected wallet's create, sent from this visit and not confirmed yet
+  const minePending = !!mineCreate && !mineCreate.created;
   useEffect(() => {
     setError(null);
-    setMineSent(null);
   }, [accountKey]);
   const tokenAddress = form.token.trim();
   const token = useToken(form.asset === "token" ? tokenAddress : "");
@@ -188,19 +196,22 @@ export function CreateScreen() {
   const factory = PROTOCOL?.factory;
   const sent = useSentTx(factory);
   const client = usePublicClient({ chainId: DEFAULT_CHAIN_ID });
-  // set once this visit's create is confirmed: the button stays locked until the page has navigated
-  const [created, setCreated] = useState(false);
-  const mineHash = send.data?.transactionHash;
-  // a create sent before a reload (or in another tab), not this visit's own
+  // set once the connected wallet's create is confirmed: the button stays locked until the page has navigated
+  const created = !!mineCreate?.created;
+  const mineHash = mineCreate?.hash;
+  // a create sent before a reload, in another tab, or while another wallet was connected: not the one this
+  // wallet has under way here
   const earlier =
-    sent.data && !send.isPending && !created && sent.data.record.hash !== mineHash && address ? sent.data : undefined;
+    sent.data && !minePending && !created && (!mineHash || sent.data.record.hash !== mineHash) && address
+      ? sent.data
+      : undefined;
   // an old leftover never shows: only a create from the last hour
   const recent = !!earlier && Math.abs(Date.now() - earlier.record.at) < 3_600_000;
   const earlierPending = recent && earlier?.outcome === "pending";
   const earlierMined = recent && earlier?.outcome === "mined" ? earlier.record.hash : undefined;
   // this wallet's send from another page (an event's tab, left while it confirms): the button waits for it
   const holder = useSendHolder(address);
-  const busyElsewhere = !!holder && !send.isPending && !created && !earlierPending;
+  const busyElsewhere = !!holder && !minePending && !created && !earlierPending;
   const earlierFailed = recent && earlier && earlier.outcome !== "pending" && earlier.outcome !== "mined";
   const earlierEvent = useQuery({
     queryKey: ["create-receipt", DEFAULT_CHAIN_ID, earlierMined],
@@ -220,10 +231,19 @@ export function CreateScreen() {
     if (address) eventZone.settle(DEFAULT_CHAIN_ID, address, earlierContract);
   }, [earlierContract, queryClient, address]);
   // the notice shows once: leaving the page forgets the mined record
+  // (only on leaving: a wallet reconnecting or switching away and back still finds its notice)
+  const shownMined = useRef(new Map<string, { account: Address; hash: Hash }>());
   useEffect(() => {
-    if (!earlierMined || !factory || !address) return;
-    return () => sentTxStore.forget(DEFAULT_CHAIN_ID, factory, address, earlierMined as Hash);
-  }, [earlierMined, factory, address]);
+    if (earlierMined && address)
+      shownMined.current.set(address.toLowerCase(), { account: address, hash: earlierMined as Hash });
+  }, [earlierMined, address]);
+  useEffect(() => {
+    const shown = shownMined.current;
+    return () => {
+      if (factory)
+        for (const { account, hash } of shown.values()) sentTxStore.forget(DEFAULT_CHAIN_ID, factory, account, hash);
+    };
+  }, [factory]);
   const set = (key: keyof Form) => (e: { currentTarget: { value: string } }) =>
     setForm({ ...form, [key]: e.currentTarget.value });
 
@@ -231,7 +251,8 @@ export function CreateScreen() {
   // many phone keyboards type a decimal comma: "0,01"; a thousands separator ("1,000") is refused instead
   const rawDeposit = form.deposit.trim();
   const thousands = THOUSANDS.test(rawDeposit);
-  const deposit = rawDeposit.replace(",", ".");
+  // ".5" (a phone's number pad) is 0.5 and "1." is 1: comma first, then the leading dot, then the trailing one
+  const deposit = rawDeposit.replace(",", ".").replace(/^\./, "0.").replace(/\.$/, "");
   const [minDays, maxDays] = [MIN_SETTLEMENT_WINDOW / 86_400, MAX_SETTLEMENT_WINDOW / 86_400];
 
   // the reasons follow the order of the fields on the form: name, Luma link, deposit, dates, days, capacity
@@ -275,6 +296,16 @@ export function CreateScreen() {
     const end = zonedUnix(form.end, form.zone);
     if (!Number.isFinite(start) || !(start > 0)) throw new Error("Enter a start date and time.");
     if (!Number.isFinite(end) || !(end > 0)) throw new Error("Enter an end date and time.");
+    // a time skipped when the clocks go forward would be moved an hour later without a word
+    const zoneText = form.zone.replace(/_/g, " ");
+    if (!wallClockExists(form.start, form.zone))
+      throw new Error(
+        `The start time does not exist in ${zoneText}: the clocks go forward that night. Pick another time.`,
+      );
+    if (!wallClockExists(form.end, form.zone))
+      throw new Error(
+        `The end time does not exist in ${zoneText}: the clocks go forward that night. Pick another time.`,
+      );
     if (!(end > start)) throw new Error("The event must end after it starts.");
     if (!(end > Date.now() / 1000)) throw new Error("The event's end time has already passed.");
     const days = Number(form.deadlineDays);
@@ -347,51 +378,72 @@ export function CreateScreen() {
   /** The picked time in the event's zone: "Thu 3 Dec 2026, 18:00 GMT" (each visitor sees it in their own zone). */
   const shown = (value: string) => {
     const unix = zonedUnix(value, form.zone);
-    return Number.isFinite(unix) && isShowableTime(unix) ? zonedDateText(unix, form.zone) : "";
+    return Number.isFinite(unix) && isShowableTime(unix) && wallClockExists(value, form.zone)
+      ? zonedDateText(unix, form.zone)
+      : "";
   };
   const startUnix = zonedUnix(form.start, form.zone);
   const startPassed = Number.isFinite(startUnix) && startUnix > 0 && startUnix < Date.now() / 1000;
 
-  // set synchronously on the first press: a double press in the same tick never sends a second create (the
-  // second mutate would also drop the first one's callbacks, so the page would never open the new event)
-  const inFlight = useRef(false);
+  // set synchronously on the first press, per wallet: a double press in the same tick never sends a second create,
+  // and another wallet connected meanwhile is not held up by this one's
+  const inFlight = useRef(new Set<string>());
   const create = () => {
-    if (inFlight.current || created || send.isPending || earlierPending || isSendBusy(address)) return;
-    inFlight.current = true;
+    const sender = address;
+    if (!sender) return;
+    const key = sender.toLowerCase();
+    if (inFlight.current.has(key) || created || minePending || earlierPending || isSendBusy(sender)) return;
+    inFlight.current.add(key);
     setError(null);
-    setMineSent(null);
+    setCreates((c) => ({ ...c, [key]: {} }));
     // the zone is not on chain: kept in this browser, so the organiser pages can show the event's own times
-    if (address) eventZone.saveCreate(DEFAULT_CHAIN_ID, address, form.zone);
-    send.mutate(
-      {
-        expectedAccount: address,
+    eventZone.saveCreate(DEFAULT_CHAIN_ID, sender, form.zone);
+    // the wallet connected when this create settles: only the sender is told, or taken to the event
+    const senderConnected = () => {
+      const live = getAccount(wagmiConfig).address;
+      return !!live && isAddressEqual(live, sender);
+    };
+    const drop = () =>
+      setCreates((c) => {
+        const next = { ...c };
+        delete next[key];
+        return next;
+      });
+    const onMined = (receipt: TransactionReceipt) => {
+      inFlight.current.delete(key);
+      // the lists of this wallet's events (home and Manage your events) must show the new one
+      void queryClient.invalidateQueries({ queryKey: ["organise", "mine"] });
+      const [log] = parseEventLogs({ abi: presenceFactoryAbi, eventName: "EventCreated", logs: receipt.logs });
+      const contract = log?.args.eventContract;
+      if (contract) eventZone.settle(DEFAULT_CHAIN_ID, sender, contract);
+      if (!senderConnected()) {
+        // another wallet is connected: the record stays, so the sender is told once they come back
+        drop();
+        return;
+      }
+      // locked from here: a second press would create a second event
+      setCreates((c) => ({ ...c, [key]: { hash: receipt.transactionHash, created: true } }));
+      if (factory) sentTxStore.forget(DEFAULT_CHAIN_ID, factory, sender, receipt.transactionHash);
+      if (!contract)
+        return setError({
+          text: "The event was created, but its address could not be read. Open “Manage your events” (link below): it is listed there.",
+          at: Date.now(),
+        });
+      router.push(paths.organiseEvent.getHref(contract));
+    };
+    const onFailed = (e: Error) => {
+      inFlight.current.delete(key);
+      drop();
+      if (senderConnected()) setError({ text: e.message, at: Date.now() });
+    };
+    // each send keeps its own result: a second wallet's create does not drop this one's
+    send
+      .mutateAsync({
+        expectedAccount: sender,
         prepare: async () => tx.create(PROTOCOL!.factory, build()),
-        onSent: (hash) => setMineSent(hash),
-      },
-      {
-        onSuccess: (receipt) => {
-          // locked from here: a second press would create a second event (the ref stays set too)
-          setCreated(true);
-          if (factory && address) sentTxStore.forget(DEFAULT_CHAIN_ID, factory, address, receipt.transactionHash);
-          // the lists of this wallet's events (home and Manage your events) must show the new one
-          void queryClient.invalidateQueries({ queryKey: ["organise", "mine"] });
-          const [log] = parseEventLogs({ abi: presenceFactoryAbi, eventName: "EventCreated", logs: receipt.logs });
-          const created = log?.args.eventContract;
-          if (!created)
-            return setError({
-              text: "The event was created, but its address could not be read. Open “Manage your events” (link below): it is listed there.",
-              at: Date.now(),
-            });
-          if (address) eventZone.settle(DEFAULT_CHAIN_ID, address, created);
-          router.push(paths.organiseEvent.getHref(created));
-        },
-        onError: (e) => {
-          inFlight.current = false;
-          setMineSent(null);
-          setError({ text: e.message, at: Date.now() });
-        },
-      },
-    );
+        onSent: (hash) => setCreates((c) => (c[key] ? { ...c, [key]: { ...c[key], hash } } : c)),
+      })
+      .then(onMined, onFailed);
   };
 
   return (
@@ -538,7 +590,7 @@ export function CreateScreen() {
           .
         </p>
       )}
-      {send.isPending && (
+      {minePending && (
         <p className="og-note" role="status" data-testid="create-pending">
           {mineSent ? (
             <>
@@ -587,8 +639,8 @@ export function CreateScreen() {
       )}
       <Primary
         gate={gate(created ? null : reason)}
-        pending={send.isPending || created}
-        busy={send.isPending || created}
+        pending={minePending || created}
+        busy={minePending || created}
         onPress={create}
       >
         {created ? "Opening your event…" : "Create the event"}

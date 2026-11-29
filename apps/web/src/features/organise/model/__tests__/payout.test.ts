@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { projectedShare, unpaidLede } from "../payout";
+import { lostRuledCount, projectedShare, shareAfterSettling, unpaidLede } from "../payout";
 
 const fmt = (u: bigint) => `${u} wei`;
 const info = { phase: 1, depositAmount: 10n, stakerCount: 8, attendeeCount: 4, openCases: 1, payoutShare: 0n };
@@ -87,5 +87,27 @@ describe("unpaidLede: how many held shares were split", () => {
   });
   it("uses wording without a number while the count is unknown", () => {
     expect(unpaidLede(mixed, 5, 16n, fmt)).toContain("after a Kleros case's held share was split");
+  });
+});
+
+describe("shareAfterSettling", () => {
+  it("raises the share one settle at a time, as the contract does", () => {
+    // 3 attendees, 1 open case ruled against its guest: 0.015 + 0.015 / 3 = 0.02
+    expect(shareAfterSettling(15n, 3, 1, 1)).toBe(20n);
+    // two lost cases: first split over 3 + 1, then over 3
+    expect(shareAfterSettling(120n, 3, 2, 2)).toBe(120n + 30n + 50n);
+    expect(shareAfterSettling(15n, 3, 1, 0)).toBe(15n);
+  });
+
+  it("counts only ruled cases that went against the guest or had no ruling", () => {
+    expect(
+      lostRuledCount([
+        { state: 2, isRuled: true, ruling: 2 },
+        { state: 2, isRuled: true, ruling: 0 },
+        { state: 2, isRuled: true, ruling: 1 },
+        { state: 2, isRuled: false, ruling: 2 },
+        { state: 3, isRuled: true, ruling: 2 },
+      ]),
+    ).toBe(2);
   });
 });

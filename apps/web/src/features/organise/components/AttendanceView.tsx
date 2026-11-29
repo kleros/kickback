@@ -19,6 +19,7 @@ import { ConfirmDialog, CSV_ERROR, ErrorLine, FilePick, Figures, Locked, TxLink 
 import { useEventRecord } from "../hooks/useEventRecord";
 import { useLumaBook } from "../hooks/useLumaBook";
 import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
+import { settledWhy } from "../model/guestStatus";
 import { forgetCheckin, readCheckin, readTicks, writeCheckin, writeTicks } from "../model/lumaBook";
 import { hasWalletColumn, matchLuma } from "../model/lumaMatch";
 import { projectedShare } from "../model/payout";
@@ -140,6 +141,15 @@ export function AttendanceScreen() {
       )
       .map((s) => s.wallet!.toLowerCase()),
   ).size;
+  // guests the loaded export checks in (every wallet row, when it has no check-in column) but who are not ticked or
+  // on the list: they become no-shows unless ticked, and can challenge
+  const lumaCheckin = !!plan?.columns.checkedIn;
+  const checkinWord = lumaCheckin ? "Checked in on Luma" : "On your check-in list";
+  const uncheckedIn = (after: boolean) =>
+    booked.filter((w) => {
+      const k = w.toLowerCase();
+      return fallback.has(k) && !isOn(w) && !inCase.has(k) && (after || !challenged.has(k));
+    }).length;
   const unscanned = new Set(
     (plan?.skipped ?? [])
       .filter(
@@ -520,6 +530,24 @@ export function AttendanceScreen() {
           </ul>
         </details>
       )}
+      {event.isOwner &&
+        plan &&
+        (() => {
+          const after = listed && !windowOpen;
+          const n = uncheckedIn(after);
+          if (n === 0) return null;
+          const who = `${guests(n)} who ${lumaCheckin ? "checked in on Luma" : n === 1 ? "is on your check-in list" : "are on your check-in list"}`;
+          const v = n === 1 ? "is" : "are";
+          return (
+            <p className="og-note" data-tone="warn" data-testid="checkin-unticked">
+              {!listed
+                ? `${who} ${v} not ticked. They will be no-shows unless you tick them, and they can challenge.`
+                : windowOpen
+                  ? `${who} ${v} not on the list yet. Add them before ${when(info.challengeEndsAt)}, or they may challenge.`
+                  : `${who} ${v} not on the list.`}
+            </p>
+          );
+        })()}
       <Figures
         big
         rows={[
@@ -569,7 +597,7 @@ export function AttendanceScreen() {
               ? canAdd
                 ? "Challenged · add them or answer on the Payout tab"
                 : "Challenged · answer on the Payout tab"
-              : "Challenged · added when payouts are released";
+              : "Not answered in time · added when payouts are released";
           return (
             <div key={w} className="og-row" data-testid="attendance-row">
               <div className="og-row-main">
@@ -590,11 +618,15 @@ export function AttendanceScreen() {
                           ? "Already on the list"
                           : isOn(w)
                             ? `${csv ? "Came (from Luma)" : "Came"} · ${listed ? "not added yet" : "not saved yet"}`
-                            : listed
-                              ? "Not on the list"
-                              : csv
-                                ? "Did not come"
-                                : "Not ticked"}
+                            : listed && ch?.state === 3
+                              ? `Not on the list${settledWhy(ch)}`
+                              : fallback.has(w.toLowerCase())
+                                ? `${checkinWord} · ${listed ? "not on the list" : "not ticked"}`
+                                : listed
+                                  ? "Not on the list"
+                                  : csv
+                                    ? "Did not come"
+                                    : "Not ticked"}
                   </span>
                 </span>
                 <span className="og-ticks">

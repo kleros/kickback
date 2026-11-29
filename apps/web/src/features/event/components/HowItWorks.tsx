@@ -727,6 +727,8 @@ export interface HowItWorksProps {
   releasedAt?: number;
   /** The closing button: back up to the card. */
   onDeposit: () => void;
+  /** Its label, the card's own next step ("Allow 25 USDC" before a token's allowance); "Deposit …" by default. */
+  ctaLabel?: string;
   depositOpen: boolean;
 }
 
@@ -752,6 +754,7 @@ export function HowItWorks({
   casesSent,
   onDeposit,
   depositOpen,
+  ctaLabel,
   releasedAt,
 }: HowItWorksProps) {
   const refundOnly: RefundOnly =
@@ -793,7 +796,7 @@ export function HowItWorks({
         {depositOpen && (
           <div className="how-cta">
             <GradientButton wide onPress={onDeposit} icon={<ArrowUpIcon />}>
-              {`Deposit ${amount} ${unit}`}
+              {ctaLabel ?? `Deposit ${amount} ${unit}`}
             </GradientButton>
           </div>
         )}

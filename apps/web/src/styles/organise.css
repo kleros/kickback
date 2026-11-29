@@ -19,6 +19,10 @@
   gap: 8px;
   min-width: 0;
 }
+/* the back link is as wide as its text: a tap on the empty row beside it does not leave the page */
+.og-head > .kb-link {
+  align-self: flex-start;
+}
 .og-head-row {
   display: flex;
   flex-wrap: wrap;
@@ -132,6 +136,10 @@
   color: var(--kb-text-3);
   font-size: 13px;
   line-height: 18px;
+}
+/* a note that asks the organiser to look again before sending (a checked-in guest left unticked) */
+.og-note[data-tone="warn"] {
+  color: var(--kb-warn);
 }
 /* rows of a loaded CSV that were not used */
 .og-skipped {

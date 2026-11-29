@@ -290,6 +290,7 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
     depositsMade: deposits.data?.guests,
     attendeeCount: event.attendeeCount,
     organiserHref: paths.organiseEvent.getHref(event.contract),
+    organiserAttendanceHref: paths.organiseEvent.getHref(event.contract, undefined, "attendance"),
     heldSplit: deposits.data?.heldSplit,
     heldSplitCount: deposits.data?.heldSplitCount,
     canExecute: canRecordRuling(DEFAULT_CHAIN_ID, event.arbitrator),

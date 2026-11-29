@@ -34,6 +34,8 @@ export function useGuestMoney(
     /** A "resolve" that puts the guest on the list (an unanswered challenge, or a ruling that they came). */
     joins?: boolean;
     hash?: Hash;
+    /** Date.now() when the send confirmed. */
+    finishedAt?: number;
   }>({
     action: "claim",
   });
@@ -85,11 +87,17 @@ export function useGuestMoney(
     const staker = action === "settle" ? data?.ruledCase?.wallet : undefined;
     if (action === "settle" && !staker) return;
     setSending({ account: address, action, amount, unit, joins, hash: undefined });
-    send.mutate({
-      expectedAccount: address,
-      onSent: (hash) => setSending((s) => ({ ...s, hash })),
-      prepare: () => prepareGuestMoney(client, contract, address, action, amount, token, staker),
-    });
+    send.mutate(
+      {
+        expectedAccount: address,
+        onSent: (hash) => setSending((s) => ({ ...s, hash })),
+        prepare: () => prepareGuestMoney(client, contract, address, action, amount, token, staker),
+      },
+      {
+        // the confirmed hash (a fee bump changes it), and when: the card notes the result for a few minutes
+        onSuccess: (receipt) => setSending((s) => ({ ...s, hash: receipt.transactionHash, finishedAt: Date.now() })),
+      },
+    );
   };
   return {
     query,

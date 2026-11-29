@@ -21,7 +21,7 @@ import { Messages } from "./Messages";
 import { Addr, ConfirmDialog, Figures, TxLink } from "./parts";
 import { useEventRecord } from "../hooks/useEventRecord";
 import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
-import { projectedShare, unpaidLede } from "../model/payout";
+import { lostRuledCount, projectedShare, shareAfterSettling, unpaidLede } from "../model/payout";
 import { casesLine, isFull, NEXT_STEP, payoutsReadyStep, type NextStep } from "../model/phase";
 import { heldSplitCount } from "../model/record";
 import { assetText, TYPED_WORDS, when } from "../model/view";
@@ -91,7 +91,27 @@ export function OverviewScreen({ court }: { court: string }) {
     .filter(Boolean)
     .join(" ");
   const withRulings = rulingText ? ` ${rulingText}` : "";
-  const deciding = Math.max(0, disputedCount - ready - toRecord);
+  // the cases Kleros has not recorded a ruling for, by where they are: still with the jurors, ruled with the appeal
+  // period open, or with the appeal time over and not final yet (the Payout tab's own states)
+  const undecided = data.challenges.filter((c) => c.state === 2 && c.isRuled !== true);
+  const withJurors = undecided.filter((c) => !c.appeal || (!c.appeal.final && !(c.appeal.end > 0))).length;
+  const inAppealList = undecided.filter((c) => c.appeal && !c.appeal.final && c.appeal.end > 0 && now <= c.appeal.end);
+  const inAppeal = inAppealList.length;
+  const appealOver = undecided.filter(
+    (c) => c.appeal && !c.appeal.final && c.appeal.end > 0 && now > c.appeal.end,
+  ).length;
+  const appealEnd = Math.max(0, ...inAppealList.map((c) => c.appeal!.end));
+  const deciding = withJurors;
+  // "the case" when it is the only one, else a count
+  const nCases = (n: number, total: number) => (n === 1 ? (total === 1 ? "the case" : "1 case") : `${n} cases`);
+  const appealText = [
+    inAppeal > 0 &&
+      `Kleros jurors have ruled on ${nCases(inAppeal, disputedCount)}; ${inAppeal === 1 ? "the ruling becomes" : "the rulings become"} final after ${when(appealEnd)} if no one appeals. Settle ${inAppeal === 1 ? "it" : "them"} on the Payout tab once ${inAppeal === 1 ? "it is" : "they are"} final.`,
+    appealOver > 0 &&
+      `The appeal time has ended for ${nCases(appealOver, disputedCount)}; settle ${appealOver === 1 ? "it" : "them"} once Kleros records the ${appealOver === 1 ? "ruling" : "rulings"}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
   // Luma is the only place guests registered: a cancel is said there too (before the end, so they are told)
   const lumaCancel =
     now < info.eventEnd
@@ -100,8 +120,26 @@ export function OverviewScreen({ court }: { court: string }) {
   const cases = info.openCases;
   const casesText =
     readyToSettle === 0
-      ? `${cases === 1 ? "A share is held for the open Kleros case" : `A share is held for each of the ${cases} open Kleros cases`}. Settle ${cases === 1 ? "it" : "each one"} on the Payout tab once the jurors rule.`
+      ? [
+          `${cases === 1 ? "A share is held for the open Kleros case" : `A share is held for each of the ${cases} open Kleros cases`}.`,
+          toRecord === 1 && "1 ruling is final but not yet recorded: record it on the Payout tab, then settle it.",
+          toRecord > 1 &&
+            `${toRecord} rulings are final but not yet recorded: record them on the Payout tab, then settle them.`,
+          appealText,
+          withJurors > 0 &&
+            (withJurors === cases
+              ? `Settle ${cases === 1 ? "it" : "each one"} on the Payout tab once the jurors rule.`
+              : `${withJurors === 1 ? "1 case is" : `${withJurors} cases are`} still with the jurors: settle ${withJurors === 1 ? "it" : "each one"} on the Payout tab once the jurors rule.`),
+        ]
+          .filter(Boolean)
+          .join(" ")
       : casesLine(cases, Math.min(readyToSettle, cases));
+  // after the release, settling a lost ruled case first raises every share: one send then pays everyone in full
+  const lostRuled = info.phase === 2 ? lostRuledCount(data.challenges) : 0;
+  const settleFirstText =
+    lostRuled > 0 && data.unpaid.length > 0
+      ? ` ${lostRuled === 1 ? "Settle the ruled case first" : `Settle the ${lostRuled} ruled cases first`}: each attendee's share then rises from ${assetText(info.payoutShare, info)} to ${assetText(shareAfterSettling(info.payoutShare, info.attendeeCount, info.openCases, lostRuled), info)}, so one send pays everyone in full. Sending now means a second payment for the difference later.`
+      : "";
   const splits = heldSplitCount(record.data);
   const payText =
     data.unpaid.length > 0 || data.refused.length > 0
@@ -190,7 +228,7 @@ export function OverviewScreen({ court }: { court: string }) {
                         ? `${disputedCount === 1 ? "1 case is" : `${disputedCount} cases are`} with Kleros jurors. Send evidence (Luma check-in, photos) on each case page.`
                         : toRecord === 0
                           ? `${casesLine(disputedCount, ready)}${disputedCount > readyToSettle ? " Send evidence (Luma check-in, photos) on each case page that is still with the jurors." : ""}`
-                          : `${rulingText}${deciding > 0 ? ` ${deciding === 1 ? "1 case is" : `${deciding} cases are`} still with the jurors: send evidence (Luma check-in, photos) on each case page.` : ""}`
+                          : `${rulingText}${appealText ? ` ${appealText}` : ""}${deciding > 0 ? ` ${deciding === 1 ? "1 case is" : `${deciding} cases are`} still with the jurors: send evidence (Luma check-in, photos) on each case page.` : ""}`
                     } Guests left off the list can still challenge until ${when(info.challengeEndsAt)}; if one does, answer it within 1 day. After that, release payouts on the Payout tab: a share is held for each case still with Kleros.`,
                     tab: "payout",
                     action: "Open Payout",
@@ -211,10 +249,18 @@ export function OverviewScreen({ court }: { court: string }) {
                             ? readyToSettle === 1
                               ? "Settle the Kleros case"
                               : "Settle the Kleros cases"
-                            : info.openCases === 1
-                              ? "Wait for the Kleros ruling"
-                              : "Wait for the Kleros rulings",
-                        detail: casesText + payText,
+                            : toRecord > 0
+                              ? toRecord === 1
+                                ? "Record the Kleros ruling"
+                                : "Record the Kleros rulings"
+                              : withJurors === 0 && inAppeal + appealOver > 0
+                                ? inAppeal + appealOver === 1
+                                  ? "Wait for the final Kleros ruling"
+                                  : "Wait for the final Kleros rulings"
+                                : info.openCases === 1
+                                  ? "Wait for the Kleros ruling"
+                                  : "Wait for the Kleros rulings",
+                        detail: casesText + (settleFirstText || payText),
                         tab: "payout",
                         action: "Open Payout",
                       }
@@ -260,12 +306,14 @@ export function OverviewScreen({ court }: { court: string }) {
               ? `Answer by ${when(lastAnswer)}`
               : null;
 
+  const cancelled = info.phase === 3;
+  // the start in the right tense: past once it has passed, "was to start" for an event cancelled before it
+  const startVerb = now >= info.eventStart ? "started" : cancelled ? "was to start" : "starts";
   // the pages show times in the device's zone: say so when the event was created for another one
   const zoneNote =
     zones?.event && zoneLabel(zones.event, info.eventStart) !== zoneLabel(zones.device, info.eventStart)
-      ? `Times on these pages are in your device's time zone (${zones.device.replace(/_/g, " ")}, ${zoneLabel(zones.device, info.eventStart)}). You created this event in ${zones.event.replace(/_/g, " ")}, where it starts ${zonedDateText(info.eventStart, zones.event)}.`
+      ? `Times on these pages are in your device's time zone (${zones.device.replace(/_/g, " ")}, ${zoneLabel(zones.device, info.eventStart)}). You created this event in ${zones.event.replace(/_/g, " ")}, where it ${startVerb} ${zonedDateText(info.eventStart, zones.event)}.`
       : null;
-  const cancelled = info.phase === 3;
   const hasDeposits = info.stakerCount > 0;
   const cancelNote = hasDeposits
     ? `Every guest who still has a deposit can then withdraw it in full on the guest page.${lumaCancel} This cannot be undone.`
@@ -322,7 +370,7 @@ export function OverviewScreen({ court }: { court: string }) {
         {booking && (
           <p className="og-note">
             Bookmark this organiser page. If you lose it, open{" "}
-            <Link href={paths.organise.getHref()} className="kb-link">
+            <Link href={paths.organise.getHref()} className="kb-link kb-tap">
               Manage your events
             </Link>{" "}
             and connect this event&apos;s organiser wallet.
