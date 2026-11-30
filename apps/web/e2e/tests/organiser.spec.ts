@@ -201,7 +201,7 @@ test("organiser creates, guests book, Luma check-ins pick who came, a challenge,
   await shot(page, "07c-organiser-payout-ready");
   await page.getByRole("button", { name: "Release payouts" }).first().click();
   const pay = page.getByRole("dialog");
-  await pay.getByLabel(/Type PAY/).fill("PAY");
+  await pay.getByLabel(/Type RELEASE/).fill("RELEASE");
   await pay.getByRole("button", { name: "Release payouts" }).click();
   await expect(page.getByText(/payouts released/i).first()).toBeVisible({ timeout: 60_000 });
   await shot(page, "08-payouts-released");

@@ -15,7 +15,9 @@ describe("errorText", () => {
 
   it("says a wallet is short of ETH whatever the node's wording", () => {
     const hardhat = new InvalidInputRpcError(
-      new Error("Sender doesn't have enough funds to send tx. The max upfront cost is: 1 and the sender's balance is: 0."),
+      new Error(
+        "Sender doesn't have enough funds to send tx. The max upfront cost is: 1 and the sender's balance is: 0.",
+      ),
     );
     expect(errorText(hardhat)).toBe("This wallet does not have enough ETH for this (amount plus network fee).");
   });

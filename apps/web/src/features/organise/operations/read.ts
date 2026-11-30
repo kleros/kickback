@@ -41,6 +41,10 @@ export interface OrganiserState {
    * (owed > 0; a turned-away wallet never earns a share, so anything owed to it is that refund).
    */
   turnedAwayOwed: Address[];
+  /** What the turned-away wallets in `turnedAwayOwed` are owed, added together. */
+  turnedAwayOwedTotal: bigint;
+  /** What the attendees in `refused` are owed (their refused payments), added together. */
+  refusedTotal: bigint;
   /**
    * Challenges, oldest first; a case with Kleros carries whether it is ruled, and the ruling, and while it is not
    * final, the jurors' current ruling and its appeal window.
@@ -167,6 +171,8 @@ export async function readOrganiser(client: PublicClient, contract: string): Pro
     refused,
     refundRefused,
     turnedAwayOwed,
+    turnedAwayOwedTotal: rejectedOwed.reduce((sum, o) => sum + o, 0n),
+    refusedTotal: event.phase === 2 ? owed.reduce((sum, o) => sum + o, 0n) : 0n,
     challenges,
   };
 }

@@ -33,6 +33,12 @@ describe("lumaBook: data belongs to the organiser wallet that loaded it", () => 
     expect(readTicks(EV, DAVE)).toBeNull();
   });
 
+  it("reads a name saved with invisible characters back clean", () => {
+    window.localStorage.clear();
+    addNames(EV, ALICE, [{ wallet: GUEST, name: "\u202eZo\u200be Zed", email: "z@x.io\u200b", luma: "approved" }]);
+    expect(readNames(EV, ALICE)[GUEST.toLowerCase()]).toMatchObject({ name: "Zoe Zed", email: "z@x.io" });
+  });
+
   it("keeps the door checks per event, whoever the organiser is, so no guest is approved twice", () => {
     markChecked(EV, GUEST, 5);
     expect(readChecked(EV)[GUEST.toLowerCase()]).toBe(5);

@@ -16,10 +16,12 @@ import {
 } from "@kickback/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getAccount } from "@wagmi/core";
+import { Button } from "react-aria-components";
 import {
   erc20Abi,
   formatEther,
   formatUnits,
+  getAbiItem,
   isAddress,
   maxUint256,
   parseEventLogs,
@@ -46,6 +48,7 @@ import { paths } from "@/config/paths";
 import { PROTOCOL } from "@/config/protocol";
 
 import { ErrorLine, Primary, TxLink } from "./parts";
+import { earlierCreate } from "../model/createEarlier";
 import { gate } from "../model/shared";
 import { browserZone, eventZone, wallClockExists, zonedUnix, zoneLabel, zoneList } from "../model/zone";
 import { tx } from "../operations/tx";
@@ -238,7 +241,9 @@ export function CreateScreen() {
               ? `This address is not a token on ${DEFAULT_CHAIN.name}. Paste the token's contract address.`
               : !token.data
                 ? "Wait for the token's name to load."
-                : undefined;
+                : token.data.symbol.trim().toUpperCase() === "ETH"
+                  ? "This token calls itself ETH but is not ETH. Pick ETH above to take real ETH."
+                  : undefined;
   const fee = useChallengeFee().data;
   // recorded, so a reload while the create confirms still knows about it (and does not offer a second create)
   const send = useSend({ record: true });
@@ -254,14 +259,15 @@ export function CreateScreen() {
     sent.data && !minePending && !created && (!mineHash || sent.data.record.hash !== mineHash) && address
       ? sent.data
       : undefined;
-  // an old leftover never shows: only a create from the last hour
-  const recent = !!earlier && Math.abs(Date.now() - earlier.record.at) < 3_600_000;
-  const earlierPending = recent && earlier?.outcome === "pending";
-  const earlierMined = recent && earlier?.outcome === "mined" ? earlier.record.hash : undefined;
+  // a pending create always locks the button (a second one would be a duplicate event); only the notices age out
+  const earlierState = earlierCreate(earlier, Date.now());
+  const earlierPending = earlierState.pending;
+  const earlierStale = earlierState.stale;
+  const earlierMined = earlierState.mined;
   // this wallet's send from another page (an event's tab, left while it confirms): the button waits for it
   const holder = useSendHolder(address);
   const busyElsewhere = !!holder && !minePending && !created && !earlierPending;
-  const earlierFailed = recent && earlier && earlier.outcome !== "pending" && earlier.outcome !== "mined";
+  const earlierFailed = earlierState.failed;
   const earlierEvent = useQuery({
     queryKey: ["create-receipt", DEFAULT_CHAIN_ID, earlierMined],
     enabled: !!client && !!earlierMined,
@@ -289,6 +295,37 @@ export function CreateScreen() {
     if (contract) setMinedNotice((m) => ({ ...m, [address.toLowerCase()]: contract }));
     if (earlierEvent.isSuccess) sentTxStore.forget(DEFAULT_CHAIN_ID, factory, address, earlierMined as Hash);
   }, [factory, address, earlierMined, earlierEvent.isPending, earlierEvent.isSuccess, earlierEvent.data]);
+  // a Safe's or smart account's create waits in its own queue, where its hash may never show on chain: the factory's
+  // EventCreated log for this organiser (an indexed topic) since the block it was sent at settles it
+  const queuedFrom =
+    earlierPending && earlier?.record.contractAccount && earlier.record.fromBlock !== undefined
+      ? earlier.record.fromBlock
+      : undefined;
+  const queuedEvent = useQuery({
+    queryKey: ["create-queued", DEFAULT_CHAIN_ID, factory, address, queuedFrom],
+    enabled: !!client && !!factory && !!address && queuedFrom !== undefined,
+    refetchInterval: 15_000,
+    queryFn: async () => {
+      const logs = await client!.getLogs({
+        address: factory!,
+        event: getAbiItem({ abi: presenceFactoryAbi, name: "EventCreated" }),
+        args: { organiser: address! },
+        fromBlock: BigInt(queuedFrom!),
+        toBlock: "latest",
+      });
+      return logs[0]?.args.eventContract ?? null;
+    },
+  });
+  const queuedContract = queuedEvent.data;
+  useEffect(() => {
+    if (!queuedContract || !factory || !address || !earlier) return;
+    setMinedNotice((m) => ({ ...m, [address.toLowerCase()]: queuedContract }));
+    void queryClient.invalidateQueries({ queryKey: ["organise", "mine"] });
+    eventZone.settle(DEFAULT_CHAIN_ID, address, queuedContract);
+    sentTxStore.forget(DEFAULT_CHAIN_ID, factory, address, earlier.record.hash);
+    void sent.refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per found event
+  }, [queuedContract]);
   const noticeContract = accountKey ? minedNotice[accountKey] : undefined;
   const set = (key: keyof Form) => (e: { currentTarget: { value: string } }) => {
     const value = e.currentTarget.value;
@@ -328,7 +365,7 @@ export function CreateScreen() {
         "Write the deposit without a thousands separator, such as 1000, or use a dot for decimals, such as 1.5.",
       );
     if (!/^\d+(\.\d+)?$/.test(deposit)) throw new Error("Enter the deposit as a number, such as 0.01 or 25.");
-    if (!asset) throw new Error(tokenProblem ?? "Paste the token's contract address.");
+    if (!asset || tokenProblem) throw new Error(tokenProblem ?? "Paste the token's contract address.");
     // parseUnits would round extra decimals silently, and the deposit cannot change once the event exists
     const places = (deposit.split(".")[1] ?? "").length;
     if (places > asset.decimals)
@@ -576,7 +613,9 @@ export function CreateScreen() {
               full
               hint={
                 token.data
-                  ? `${token.data.symbol}, ${token.data.decimals} decimal places`
+                  ? token.data.symbol.trim().toUpperCase() === "ETH"
+                    ? "This token calls itself ETH but is not ETH."
+                    : `${token.data.symbol}, ${token.data.decimals} decimal places`
                   : token.isError
                     ? "Not a token on this network."
                     : tokenAddress && !isAddress(tokenAddress)
@@ -663,7 +702,23 @@ export function CreateScreen() {
         </div>
       </GlassCard>
       <ErrorLine error={error} />
-      {earlierPending && earlier && (
+      {earlierPending && earlier && earlier.record.contractAccount && (
+        <p className="og-note" data-testid="create-earlier" role="status">
+          Your wallet is a Safe or smart account: the event you created is waiting in its queue. Approve or reject it
+          there.{" "}
+          <Button
+            className="kb-link kb-tap"
+            onPress={() => {
+              if (!factory || !address) return;
+              sentTxStore.forget(DEFAULT_CHAIN_ID, factory, address, earlier.record.hash);
+              void sent.refetch();
+            }}
+          >
+            I rejected it in my wallet, create again
+          </Button>
+        </p>
+      )}
+      {earlierPending && earlier && !earlier.record.contractAccount && !earlierStale && (
         <p className="og-note" data-testid="create-earlier" role="status">
           An event you created from this wallet is still confirming (<TxLink tx={earlier.record.hash} />
           ). It will appear under{" "}
@@ -671,6 +726,12 @@ export function CreateScreen() {
             Manage your events
           </Link>
           .
+        </p>
+      )}
+      {earlierPending && earlier && !earlier.record.contractAccount && earlierStale && (
+        <p className="og-note" data-testid="create-earlier" role="status">
+          An event you created from this wallet is still waiting to confirm (<TxLink tx={earlier.record.hash} />
+          ). Speed it up or cancel it in your wallet. This page unlocks once it is confirmed or cancelled.
         </p>
       )}
       {minePending && (

@@ -62,7 +62,9 @@ export function WalletEvents({
       <ul className="og-events">
         {events.map((row) => (
           <li key={row.contract} className="og-event-row">
-            <span title={row.name || row.contract}>{row.name || shortenAddress(row.contract)}</span>
+            <span title={row.name || row.contract}>
+              <bdi>{row.name || shortenAddress(row.contract)}</bdi>
+            </span>
             <Link className="kb-link kb-tap" href={paths.organiseEvent.getHref(row.contract)}>
               Open
             </Link>

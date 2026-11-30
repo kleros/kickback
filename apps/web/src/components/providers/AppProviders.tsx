@@ -29,9 +29,11 @@ function ThemeColorSync() {
 
 interface AppProvidersProps {
   children: ReactNode;
+  /** The page's script nonce, for the theme's inline script (the CSP refuses inline scripts without it). */
+  nonce?: string;
 }
 
-export function AppProviders({ children }: AppProvidersProps) {
+export function AppProviders({ children, nonce }: AppProvidersProps) {
   const [queryClient] = useState(makeQueryClient);
 
   return (
@@ -41,6 +43,7 @@ export function AppProviders({ children }: AppProvidersProps) {
       enableSystem
       disableTransitionOnChange
       themes={["light", "dark"]}
+      nonce={nonce}
     >
       <ThemeColorSync />
       <QueryClientProvider client={queryClient}>

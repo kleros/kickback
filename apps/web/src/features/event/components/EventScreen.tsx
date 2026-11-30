@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Refusal } from "@/components/Refusal";
 
@@ -12,6 +12,7 @@ import { EventDetails } from "./EventDetails";
 import { EventHead } from "./EventHead";
 import { HowItWorks } from "./HowItWorks";
 import { ReceiptExtras } from "./ReceiptExtras";
+import { RedirectDialog } from "./RedirectDialog";
 import { TicketCard } from "./TicketCard";
 import { TicketSkeleton } from "./TicketSkeleton";
 import {
@@ -29,10 +30,13 @@ import { shareExample } from "../model/share";
 
 const COURT = courtName(DEFAULT_CHAIN_ID);
 
-function LoadedEvent({ event, from }: { event: KickbackEvent; from?: string }) {
+function LoadedEvent({ event, from, offline }: { event: KickbackEvent; from?: string; offline?: boolean }) {
   const ticket = useRef<HTMLElement>(null);
   const share = useReceiptShare(event, from);
   const controller = useDepositState(event, from);
+  // "Send it to another address": the card's claim or withdrawal, for a wallet that refuses the payment
+  const [redirecting, setRedirecting] = useState(false);
+  const redirectAction = controller.view.key === "withdraw" ? "withdraw" : "claim";
   // when payouts were released: the PayoutsReleased log's block time (left out while unknown, never guessed)
   const created = useCreatedBlock(event.contract, from === undefined ? undefined : Number(from));
   const releasedBlock = useReleasedBlock(event.contract, created.data, event.phase === 2).data;
@@ -73,13 +77,18 @@ function LoadedEvent({ event, from }: { event: KickbackEvent; from?: string }) {
     <>
       <div className="kb-narrow">
         <EventHead name={event.eventName} eventStart={event.eventStart} eventEnd={event.eventEnd} clock={event.clock} />
+        {offline && (
+          <p className="ev-offline text-kb-text-2" role="status" data-testid="event-offline">
+            Can&apos;t reach the network right now. This page updates when it&apos;s back.
+          </p>
+        )}
         <TicketCard
           ref={ticket}
           entrance
           view={controller.view}
           amount={amount}
           unit={event.symbol}
-          actions={controller}
+          actions={{ ...controller, redirect: () => setRedirecting(true) }}
           lumaUrl={event.lumaUrl}
           verified={{
             contract: event.contract,
@@ -91,6 +100,22 @@ function LoadedEvent({ event, from }: { event: KickbackEvent; from?: string }) {
           }}
         />
         <ReceiptExtras view={controller.view} {...share} />
+        {controller.wallet && (
+          <RedirectDialog
+            isOpen={redirecting && (controller.view.key === "claim" || controller.view.key === "withdraw")}
+            onClose={() => setRedirecting(false)}
+            action={redirectAction}
+            amount={controller.view.amount ?? ""}
+            unit={controller.view.unit || event.symbol}
+            contract={event.contract}
+            wallet={controller.wallet}
+            busy={false}
+            onSend={(to) => {
+              setRedirecting(false);
+              controller.sendTo(redirectAction, to);
+            }}
+          />
+        )}
       </div>
       <EventDetails key={event.contract} event={event} ended={controller.ended} />
       <HowItWorks
@@ -131,6 +156,10 @@ function LoadedEvent({ event, from }: { event: KickbackEvent; from?: string }) {
 export function EventScreen({ contract, from }: { contract: string; from?: string }) {
   const event = useEvent(contract);
 
+  // once the event has loaded, a failed refresh keeps it (and a deposit that is confirming) on screen with a note:
+  // the full-page error is only for a first load that never answered
+  if (event.data)
+    return <LoadedEvent key={event.data.contract} event={event.data} from={from} offline={event.isRefetchError} />;
   if (event.error instanceof EventRefused) return <Refusal reason={event.error.reason} address={contract} />;
   if (event.error)
     return (
@@ -138,6 +167,5 @@ export function EventScreen({ contract, from }: { contract: string; from?: strin
         <p className="text-kb-text-2">The network did not answer. Reload the page to try again.</p>
       </div>
     );
-  if (!event.data) return <TicketSkeleton />;
-  return <LoadedEvent key={event.data.contract} event={event.data} from={from} />;
+  return <TicketSkeleton />;
 }

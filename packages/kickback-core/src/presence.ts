@@ -96,6 +96,17 @@ const FIELDS = [
 ] as const;
 
 /**
+ * The deposit asset's symbol as the pages show it. A token that calls itself "ETH" (or has no symbol) must never
+ * read as real ETH, which challenge money is paid in on the same pages: it becomes "ETH-token" ("token").
+ */
+export function tokenSymbol(token: Address, symbol: string): string {
+  if (isAddressEqual(token, zeroAddress)) return symbol;
+  const s = symbol.trim();
+  if (!s) return "token";
+  return s.toUpperCase() === "ETH" ? `${s}-token` : symbol;
+}
+
+/**
  * The event at `address`, read on-chain and checked against `protocol`: the factory that made it
  * must be this app's and must list it (isEvent), so a look-alike contract is refused. Throws a
  * KickbackError: NOT_KICKBACK (not an address or not an event), NO_KICKBACK_CONTRACT (no code),
@@ -219,7 +230,7 @@ export async function readEvent(
     name,
     url,
     token,
-    symbol,
+    symbol: tokenSymbol(token, symbol),
     decimals: Number(decimals),
     depositAmount,
     eventStart: Number(eventStart),

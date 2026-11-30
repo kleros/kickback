@@ -1,7 +1,7 @@
 "use client";
 
 import { presenceEventAbi } from "@kickback/contracts";
-import { eventsOwnedBy } from "@kickback/core";
+import { cleanName, eventsOwnedBy } from "@kickback/core";
 import { useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
@@ -47,7 +47,8 @@ export function useMyEvents() {
             ]);
             return {
               contract,
-              name,
+              // shown in the list: invisible and direction-changing characters removed ("" falls back to the address)
+              name: name === null ? null : cleanName(name),
               eventStart: num(eventStart),
               eventEnd: num(eventEnd),
               phase: num(phase),

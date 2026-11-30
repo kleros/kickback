@@ -14,7 +14,7 @@ import { CheckIcon, ExternalIcon, ShieldCheckIcon } from "@/components/ui/icons"
 import { NumberPop } from "@/components/ui/NumberPop";
 import { TextSwap } from "@/components/ui/TextSwap";
 
-import type { DepositView, StatusLine } from "../model/depositState";
+import type { DepositView, LineActionId, StatusLine } from "../model/depositState";
 
 export interface TicketActions {
   connect: () => void;
@@ -30,6 +30,10 @@ export interface TicketActions {
   execute: () => void;
   settle: () => void;
   recheck: () => void;
+  /** Opens "Send it to another address" for money this wallet refuses. */
+  redirect?: () => void;
+  /** Forgets a send a smart account's queue no longer holds, so the action can be sent again. */
+  forget?: () => void;
 }
 
 export interface VerifiedFacts {
@@ -71,7 +75,7 @@ function ExplorerLink({ explorer, address, label }: { explorer?: string; address
   );
 }
 
-function Line({ line, onAction }: { line: StatusLine; onAction: Record<"recheck" | "settle", () => void> }) {
+function Line({ line, onAction }: { line: StatusLine; onAction: Partial<Record<LineActionId, () => void>> }) {
   // a piece of the sentence as its link ("Kleros ruled on case 1712 (0x…).")
   const at = line.linkIn ? line.text.indexOf(line.linkIn.label) : -1;
   return (
@@ -110,7 +114,7 @@ function Line({ line, onAction }: { line: StatusLine; onAction: Record<"recheck"
           </Link>
         </>
       )}
-      {line.action && (
+      {line.action && onAction[line.action.id] && (
         <>
           {line.text || line.link ? " · " : ""}
           <Button className="kb-link tk-inline" onPress={onAction[line.action.id]}>
@@ -150,7 +154,13 @@ export const TicketCard = forwardRef<HTMLElement, TicketCardProps>(function Tick
   const manualCopy = copyFailed && (view.receipt !== undefined || view.copy !== undefined);
   const copyIsLink = view.receipt !== undefined || (view.copy?.includes("/") ?? false);
 
-  const lineActions = { recheck: actions.recheck, settle: actions.settle };
+  const lineActions = {
+    recheck: actions.recheck,
+    settle: actions.settle,
+    resolve: actions.resolve,
+    redirect: actions.redirect,
+    forget: actions.forget,
+  };
   const press = {
     connect: actions.connect,
     switch: actions.switchChain,
@@ -239,15 +249,19 @@ export const TicketCard = forwardRef<HTMLElement, TicketCardProps>(function Tick
                 )}
               </span>
             </div>
-            <div className="tk-rcpt">
-              <span className="k">Wallet</span>
-              <span className="v kb-mono" title={view.receipt.wallet}>
-                {short(view.receipt.wallet)}
-              </span>
-              <span className="acts">
-                <CopyButton value={view.receipt.wallet} label="Copy wallet address" />
-              </span>
-            </div>
+            {/* a note under the receipt takes the wallet row's place, so the card keeps its height (the wallet is in
+                the header) */}
+            {view.lines.length === 0 && (
+              <div className="tk-rcpt">
+                <span className="k">Wallet</span>
+                <span className="v kb-mono" title={view.receipt.wallet}>
+                  {short(view.receipt.wallet)}
+                </span>
+                <span className="acts">
+                  <CopyButton value={view.receipt.wallet} label="Copy wallet address" />
+                </span>
+              </div>
+            )}
           </>
         ) : null}
         {view.lines.map((line, i) =>

@@ -272,7 +272,7 @@
 @media (max-width: 520px) {
   .og-actions > .kb-btn {
     flex: 1 1 100%;
-    /* a long label ("Copy 12 emails with no deposit") wraps onto two lines inside the card, not past it */
+    /* a long label ("Copy 12 pending emails with no deposit") wraps onto two lines inside the card, not past it */
     min-width: 0;
     max-width: 100%;
     white-space: normal;

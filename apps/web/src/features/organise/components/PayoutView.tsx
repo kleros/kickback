@@ -24,7 +24,7 @@ import { useLumaBook } from "../hooks/useLumaBook";
 import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
 import { cameRuledCount, lostRuledCount, projectedShare, shareAfterSettling, unpaidLede } from "../model/payout";
 import { heldSplitCount, type Payment } from "../model/record";
-import { assetText, ethText, shortHex, TYPED_WORDS, when } from "../model/view";
+import { assetText, ethText, exactAssetText, shortHex, TYPED_WORDS, when } from "../model/view";
 import { tx } from "../operations/tx";
 
 const RELEASED = "Payouts released. Attendees can now claim.";
@@ -214,6 +214,13 @@ export function PayoutScreen() {
         .filter((l) => l.address.toLowerCase() === info.contract.toLowerCase())
         .map((l) => l.args.account.toLowerCase()),
     );
+  /** The wallets whose payment this transaction could not deliver (PaymentFailed logs of this event). */
+  const refusedIn = (receipt: TransactionReceipt) =>
+    new Set(
+      parseEventLogs({ abi: presenceEventAbi, eventName: "PaymentFailed", logs: receipt.logs })
+        .filter((l) => l.address.toLowerCase() === info.contract.toLowerCase())
+        .map((l) => l.args.account.toLowerCase()),
+    );
   /** What a batch send did, from its receipt: who was paid, who had already taken theirs, whose wallet refused. */
   const batchResult = (
     receipt: TransactionReceipt,
@@ -222,9 +229,12 @@ export function PayoutScreen() {
     kind: "refund" | "payout",
   ) => {
     const paid = paidIn(receipt);
+    const failed = refusedIn(receipt);
     const paidCount = live.filter((a) => paid.has(a.toLowerCase())).length;
-    const skipped = batch.length - live.length;
-    const refused = live.length - paidCount;
+    // a wallet is called refused only when the contract says so; one neither paid nor refused took theirs itself
+    // (a claim or withdrawal in the same block as this send)
+    const refused = live.filter((a) => !paid.has(a.toLowerCase()) && failed.has(a.toLowerCase())).length;
+    const skipped = batch.length - paidCount - refused;
     const people = (n: number) => (kind === "refund" ? guests(n) : attendees(n));
     const head =
       kind === "refund"
@@ -242,7 +252,7 @@ export function PayoutScreen() {
       refused > 0
         ? kind === "refund"
           ? ` ${refused === 1 ? "1 guest's wallet refused its refund; it" : `${refused} guests' wallets refused their refunds; these`} can still be withdrawn on the guest page.`
-          : ` ${refused === 1 ? "1 attendee's wallet refused its payment; it" : `${refused} attendees' wallets refused their payments; these`} can still be claimed on the guest page.`
+          : ` ${refused === 1 ? "1 attendee's wallet refused its payment; it is" : `${refused} attendees' wallets refused their payments; these are`} kept for them on the guest page, where they can send it to another address.`
         : "";
     return head + already + refusedText;
   };
@@ -310,6 +320,14 @@ export function PayoutScreen() {
       <h2 className="kb-h1">Payout</h2>
       {/* after a wallet switch away and back the row a send came from is forgotten: still say it is confirming */}
       {target === null && event.pending && <PendingLine pending={event.pending} />}
+      {/* a turned-away guest's refused refund stays in the contract (Overview counts it): said here in every phase */}
+      {data.turnedAwayOwed.length > 0 && (
+        <p className="og-note" data-testid="turned-away-owed">
+          {data.turnedAwayOwed.length === 1
+            ? "One turned-away guest's wallet refused its refund. It is kept for them on the guest page, where they can withdraw it or send it to another address."
+            : `${data.turnedAwayOwed.length} turned-away guests' wallets refused their refunds. These are kept for them on the guest page, where they can withdraw them or send them to another address.`}
+        </p>
+      )}
       {event.phase === "Ended" ? (
         <GlassCard className="og-card" data-testid="payout-ended">
           <h3 className="og-h2">Event ended</h3>
@@ -382,7 +400,8 @@ export function PayoutScreen() {
                   {refunds.map(({ wallet, p }) => (
                     <li key={`${p.tx}-${wallet}`} title={wallet} data-testid="refund-row">
                       {namePrefix(wallet)}
-                      <span className="og-mono og-nowrap">{shortHex(wallet)}</span> · {fmt(p.amount)}
+                      <span className="og-mono og-nowrap">{shortHex(wallet)}</span> ·{" "}
+                      {p.amount === info.depositAmount ? exactAssetText(p.amount, info) : fmt(p.amount)}
                       {refundVia(p) ? ` · ${refundVia(p)}` : ""} · <TxLink tx={p.tx} />
                     </li>
                   ))}
@@ -435,7 +454,8 @@ export function PayoutScreen() {
                       : `Send refunds to every guest (${refundBatch.length})`}
                 </GradientButton>
                 <span className="og-note">
-                  You pay the network fee. A wallet that refuses the payment can still withdraw on the guest page.
+                  You pay the network fee. A wallet that refuses the payment keeps it waiting on the guest page, where
+                  the guest can send it to another address.
                 </span>
               </div>
             </>
@@ -962,7 +982,8 @@ export function PayoutScreen() {
                         : `Send to ${attendees(toSend.length)}`}
                     </GradientButton>
                     <span className="og-note">
-                      A wallet that refuses the payment can still claim it on the guest page.
+                      A wallet that refuses the payment keeps it waiting on the guest page, where the guest can send it
+                      to another address.
                     </span>
                   </div>
                 </>
@@ -971,8 +992,8 @@ export function PayoutScreen() {
                   Nothing is left to send.
                   {data.refused.length > 0 &&
                     (data.refused.length === 1
-                      ? " One attendee's wallet refused its payment. It can still be claimed on the guest page."
-                      : ` ${data.refused.length} attendees' wallets refused their payments. These can still be claimed on the guest page.`)}
+                      ? " One attendee's wallet refused its payment. It is kept for them on the guest page, where they can send it to another address."
+                      : ` ${data.refused.length} attendees' wallets refused their payments. These are kept for them on the guest page, where they can send them to another address.`)}
                   {heldUntil}
                 </p>
               )}
@@ -1000,7 +1021,7 @@ export function PayoutScreen() {
               : "") +
             " It cannot be undone."
           }
-          words={[TYPED_WORDS.pay]}
+          words={[TYPED_WORDS.release]}
           figures={[
             { label: "All deposits", value: assetText(pool, info) },
             {

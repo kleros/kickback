@@ -39,6 +39,8 @@ export function useGuestMoney(
     finishedAt?: number;
     /** A "settle": the case it settles, named in the success line. */
     settledCase?: { wallet: Address; arbitratorDisputeID?: bigint };
+    /** A claim or withdrawal sent to another address. */
+    to?: Address;
   }>({
     action: "claim",
   });
@@ -59,7 +61,7 @@ export function useGuestMoney(
       );
     },
   });
-  const run = (action: MoneyAction) => {
+  const run = (action: MoneyAction, to?: Address) => {
     const data = query.data;
     const amount =
       action === "challenge"
@@ -101,6 +103,7 @@ export function useGuestMoney(
       joins,
       hash: undefined,
       settledCase: ruled ? { wallet: ruled.wallet, arbitratorDisputeID: ruled.arbitratorDisputeID } : undefined,
+      to: action === "claim" || action === "withdraw" ? to : undefined,
     });
     send.mutate(
       {
@@ -108,7 +111,7 @@ export function useGuestMoney(
         // kept under the event, whatever the target (an approval goes to the token): a reload still sees it
         recordKey: contract,
         onSent: (hash) => setSending((s) => ({ ...s, hash })),
-        prepare: () => prepareGuestMoney(client, contract, address, action, amount, token, staker),
+        prepare: () => prepareGuestMoney(client, contract, address, action, amount, token, staker, to),
       },
       {
         // the confirmed hash (a fee bump changes it), and when: the card notes the result for a few minutes
@@ -135,5 +138,7 @@ export function useGuestMoney(
     release: () => run("release"),
     execute: () => run("execute"),
     settle: () => run("settle"),
+    /** Sends what the card's claim or withdrawal pays to `to` instead of this wallet (it refuses payments). */
+    sendTo: (action: "claim" | "withdraw", to: Address) => run(action, to),
   };
 }

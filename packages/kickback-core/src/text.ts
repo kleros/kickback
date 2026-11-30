@@ -90,12 +90,38 @@ export function parseCsv(text: unknown): Record<string, string>[] {
 
 // A cell starting with = + - @ (or a tab / CR) runs as a formula when the CSV is opened in a spreadsheet.
 const FORMULA_START = /^[=+\-@\t\r]/;
-/** One CSV cell: formula-safe (a leading '), quoted when it must be. */
+/**
+ * One CSV cell: formula-safe (a leading '), quoted when it must be. A spreadsheet set to a semicolon list separator
+ * (most of Europe) splits a line at every ';', so each piece that would start a formula gets its own ' too.
+ */
 export const csvCell = (v: unknown): string => {
   let s = v === undefined || v === null ? "" : String(v);
   if (FORMULA_START.test(s)) s = "'" + s;
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  s = s.replace(/;([ ]*)(?=[=+\-@\t\r])/g, ";$1'");
+  return /[",;\r\n\t]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
+
+/**
+ * Characters that do not show but change how a name reads: controls, soft hyphens, text-direction marks, overrides,
+ * embeddings and isolates, zero-width spaces, word joiners, the BOM, Hangul fillers (they look blank) and tag
+ * characters. ZWNJ and ZWJ stay: emoji sequences and Persian or Indic names need them.
+ */
+// eslint-disable-next-line no-control-regex, no-misleading-character-class
+const INVISIBLE_RE =
+  /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0\u{e0000}-\u{e007f}]/gu;
+
+/**
+ * A name as people should see it (a Luma guest, an event read from the chain): invisible and direction-changing
+ * characters removed, runs of spaces and line breaks made one space, trimmed. "" when nothing visible is left.
+ */
+export const cleanName = (raw: unknown): string =>
+  String(raw ?? "")
+    .replace(INVISIBLE_RE, "")
+    .replace(/[\s\u2028\u2029]+/g, " ")
+    .trim();
+
+/** cleanName, or `fallback` when the name has nothing visible in it. */
+export const displayName = (raw: unknown, fallback: string): string => cleanName(raw) || fallback;
 /** Undoes csvCell's leading ' when reading our own CSVs back. */
 export const uncell = (v: unknown): string =>
   /^'[=+\-@\t\r]/.test(String(v ?? "")) ? String(v).slice(1) : String(v ?? "");

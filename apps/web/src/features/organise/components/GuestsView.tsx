@@ -171,6 +171,14 @@ export function GuestsScreen() {
     setSearch("");
     setConfirm(false);
   }, [accountKey]);
+  // a guest turned away from another tab or device leaves the selection as soon as the new list is read
+  useEffect(() => {
+    if (!data) return;
+    setTicked((prev) => {
+      const next = new Set([...prev].filter((w) => statusByWallet.get(w) === 1));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [data, statusByWallet]);
   // the status (15 s poll) and the transactions (30 s poll) are two reads: when the status changes (a claim, a
   // refund, a challenge), read the transactions again so no row says "paid" without its payout link for long
   const sig = data
@@ -297,10 +305,9 @@ export function GuestsScreen() {
     const splitAmong = (h: { attendees: bigint; openCases: bigint }) =>
       `${h.attendees} ${h.attendees === 1n ? "attendee" : "attendees"}${h.openCases > 0n ? ` and ${h.openCases} open ${h.openCases === 1n ? "case" : "cases"}` : ""}`;
     // the record is exact: every amount in full, never the rounded text of the screen
+    // by the flag alone: challenge money is real ETH (18 decimals), whatever the event's token calls itself
     const exact = (units: bigint, eth = false) =>
-      eth && info.symbol !== "ETH"
-        ? `${formatUnits(units, 18)} ETH`
-        : `${formatUnits(units, info.decimals)} ${info.symbol}`;
+      eth ? `${formatUnits(units, 18)} ETH` : `${formatUnits(units, info.decimals)} ${info.symbol}`;
     const isGuest = new Set(guests.map((g) => g.wallet.toLowerCase()));
     // the event may have been handed to another organiser: credit each step to the organiser at that time
     const handed = r.handovers.length > 0;
@@ -658,6 +665,8 @@ export function GuestsScreen() {
   const fold = (t: string) =>
     t
       .normalize("NFD")
+      // invisible characters (zero-width, direction marks, joiners) never stop a match with what is shown
+      .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "")
       .replace(/\p{M}/gu, "")
       .toLowerCase()
       .replace(/ß/g, "ss")
@@ -1045,8 +1054,8 @@ export function GuestsScreen() {
                   refused.size === 0
                     ? ""
                     : refused.size === 1
-                      ? ` ${n === 1 ? "Their" : "1 guest's"} wallet refused the refund, so ${exactAssetText(info.depositAmount, info)} is kept for them to withdraw on the guest page.`
-                      : ` ${refused.size} guests' wallets refused their refunds; these can still be withdrawn on the guest page.`;
+                      ? ` ${n === 1 ? "Their" : "1 guest's"} wallet refused the refund, so ${exactAssetText(info.depositAmount, info)} is kept for them on the guest page, where they can send it to another address.`
+                      : ` ${refused.size} guests' wallets refused their refunds; these are kept for them on the guest page, where they can send them to another address.`;
                 return `${head}${refusedText}${lumaReminder}${left > 0 ? ` Send the next ${Math.min(BATCH_SIZE, left)}.` : ""}`;
               },
               () =>
@@ -1060,8 +1069,8 @@ export function GuestsScreen() {
                 // the page was behind the chain (another tab or device turned them away first)
                 NotAStaker:
                   wallets.length === 1
-                    ? `${luma.nameOf(wallets[0]!) ? `\u2068${luma.nameOf(wallets[0]!)}\u2069` : shortHex(wallets[0]!)} was already turned away and refunded, perhaps from another tab or device. The list below is now up to date. Nothing was sent.`
-                    : "One of these guests was already turned away and refunded, perhaps from another tab or device. The list below is now up to date: check the selection and send again. Nothing was sent.",
+                    ? `${luma.nameOf(wallets[0]!) ? `\u2068${luma.nameOf(wallets[0]!)}\u2069` : shortHex(wallets[0]!)} was already turned away and refunded, perhaps from another tab or device. Nothing was sent. The list below updates once that refund is confirmed.`
+                    : "One of these guests was already turned away and refunded, perhaps from another tab or device. Nothing was sent. The list below updates once that refund is confirmed; then check the selection and send again.",
               },
               { pending: `Turning away ${guestsText(wallets.length)}… Waiting for confirmation.`, wallets },
             );

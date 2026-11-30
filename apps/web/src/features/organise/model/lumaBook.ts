@@ -1,3 +1,5 @@
+import { cleanName } from "@kickback/core";
+
 /**
  * Names from Luma exports, and the wallets already checked at the door, kept in this browser only
  * (localStorage, per event and per organiser wallet), shown only while the organiser's wallet is connected. A wallet
@@ -69,8 +71,14 @@ function write(k: string, value: unknown) {
   }
 }
 
+/** The saved names, cleaned of invisible characters (an export saved before they were removed reads clean too). */
 export const readNames = (contract: string, owner: string): LumaBook =>
-  read<LumaBook>(key(contract, "names", owner)) ?? {};
+  Object.fromEntries(
+    Object.entries(read<LumaBook>(key(contract, "names", owner)) ?? {}).map(([k, p]) => [
+      k,
+      { ...p, name: cleanName(p.name), email: cleanName(p.email) },
+    ]),
+  );
 export const readChecked = (contract: string): CheckedBook => read<CheckedBook>(checkedKey(contract)) ?? {};
 
 /** Adds the rows that carry a wallet and a name; later exports win. */

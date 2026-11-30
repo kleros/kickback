@@ -256,7 +256,20 @@ export function useOrganiserEventSource(address: Address) {
         ? { text: running.text, wallets: running.wallets, hash: running.hash ?? null }
         : null,
     /** A send from this wallet, from before a reload or another tab (or one whose wait ran out), still confirming. */
-    earlier: earlierPending && sent.data ? { hash: sent.data.record.hash, at: sent.data.record.at } : null,
+    earlier:
+      earlierPending && sent.data
+        ? {
+            hash: sent.data.record.hash,
+            at: sent.data.record.at,
+            contractAccount: sent.data.record.contractAccount === true,
+            /** Forgets it (a Safe or smart account's queued action the organiser rejected there). */
+            forget: () => {
+              const r = sent.data!.record;
+              sentTxStore.forget(r.chainId, r.contract, r.account, r.hash);
+              void sent.refetch();
+            },
+          }
+        : null,
     busy: busy || running !== null || earlierPending,
     /**
      * A send from this wallet that this page did not start (another event, the create page, or this event from a

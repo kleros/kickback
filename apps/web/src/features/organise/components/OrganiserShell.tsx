@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { Button } from "react-aria-components";
 import { isAddressEqual, zeroAddress, type Address } from "viem";
 
 import { Refusal } from "@/components/Refusal";
@@ -213,7 +214,7 @@ export function ShellView({
           </Link>
           <div className="og-head-row">
             <h1 className="og-title" data-testid="event-name">
-              {data?.event.eventName}
+              <bdi>{data?.event.eventName}</bdi>
             </h1>
             {event.phase && <PhasePill phase={event.phase} event={event.overview.data?.event} />}
           </div>
@@ -237,10 +238,19 @@ export function ShellView({
             <ConnectWallet className="is-quiet" />
           </div>
         )}
-        {event.isOwner && event.earlier && (
+        {event.isOwner && event.earlier && !event.earlier.contractAccount && (
           <p className="og-note" role="status" data-testid="earlier-pending">
             A transaction you sent from this wallet is still confirming (<TxLink tx={event.earlier.hash} />
             ). The buttons are locked until it is confirmed.
+          </p>
+        )}
+        {event.isOwner && event.earlier?.contractAccount && (
+          <p className="og-note" role="status" data-testid="earlier-pending">
+            Your wallet is a Safe or smart account: this action is waiting in its queue. Approve or reject it there. The
+            buttons are locked until then.{" "}
+            <Button className="kb-link kb-tap" onPress={event.earlier.forget}>
+              I rejected it in my wallet, send again
+            </Button>
           </p>
         )}
         {event.isOwner && event.elsewhere && (

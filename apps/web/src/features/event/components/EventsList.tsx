@@ -47,7 +47,13 @@ function EventRow({
         <Link href={href} className="home-event-link">
           <span className="home-event-main">
             <span className="home-event-name" title={data?.eventName}>
-              {data ? data.eventName : event.isError ? shortenAddress(row.contract) : <i className="home-skel w-40" />}
+              {data ? (
+                <bdi>{data.eventName}</bdi>
+              ) : event.isError ? (
+                shortenAddress(row.contract)
+              ) : (
+                <i className="home-skel w-40" />
+              )}
             </span>
             <span className="home-event-when">
               {data ? (

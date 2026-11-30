@@ -51,9 +51,20 @@ export function phaseOf(
 /** Every spot has a deposit (capacity 0 is no limit). */
 export const isFull = (e: Pick<EventInfo, "capacity" | "stakerCount">) => e.capacity > 0 && e.stakerCount >= e.capacity;
 
-/** The phase as the pill says it: an open event that is full says so. */
-export function phaseLabel(phase: Phase, event: Pick<EventInfo, "capacity" | "stakerCount">): string {
+/**
+ * Payouts are released and nothing is left to pay: no Kleros case open, and the contract holds nothing for anyone
+ * (`reservedPool` 0: every share taken, no refused payment or refund still owed). Unknown fields: not yet.
+ */
+export const isAllPaid = (phase: Phase, event: Partial<Pick<EventInfo, "openCases" | "reservedPool">>) =>
+  phase === "Payouts released" && event.openCases === 0 && event.reservedPool === 0n;
+
+/** The phase as the pill says it: an open event that is full says so, a finished one is "All done". */
+export function phaseLabel(
+  phase: Phase,
+  event: Pick<EventInfo, "capacity" | "stakerCount"> & Partial<Pick<EventInfo, "openCases" | "reservedPool">>,
+): string {
   if (phase === "Ended") return "Ended · no deposits";
+  if (isAllPaid(phase, event)) return "All done";
   return (phase === "Deposits open" || phase === "Live now") && isFull(event) ? `${phase} · full` : phase;
 }
 

@@ -99,7 +99,7 @@ export function statusTone(status: string): "ok" | "warn" | "err" | "end" {
 export const TYPED_WORDS = {
   close: "CLOSE",
   noShow: "NOSHOW",
-  pay: "PAY",
+  release: "RELEASE",
   sweep: "SWEEP",
   cancel: "CANCEL",
 } as const;

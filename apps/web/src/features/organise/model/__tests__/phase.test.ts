@@ -119,3 +119,13 @@ describe("casesLine", () => {
     );
   });
 });
+
+describe("phaseLabel once payouts are released", () => {
+  it("says All done when nothing is left to pay, and Payouts released while something is", () => {
+    const e = { ...ev, phase: 2 };
+    expect(phaseLabel("Payouts released", { ...e, openCases: 0, reservedPool: 0n })).toBe("All done");
+    expect(phaseLabel("Payouts released", { ...e, openCases: 0, reservedPool: 1n })).toBe("Payouts released");
+    expect(phaseLabel("Payouts released", { ...e, openCases: 1, reservedPool: 0n })).toBe("Payouts released");
+    expect(phaseLabel("Payouts released", e)).toBe("Payouts released");
+  });
+});

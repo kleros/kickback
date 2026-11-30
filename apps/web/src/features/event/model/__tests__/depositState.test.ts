@@ -1,7 +1,7 @@
-import { parseEther } from "viem";
+import { encodeFunctionData, erc20Abi, parseEther } from "viem";
 import { describe, expect, it } from "vitest";
 
-import { depositState, type DepositInput } from "../depositState";
+import { depositState, exactUnitsText, type DepositInput } from "../depositState";
 import { baseInput, FIXTURE, galleryInput } from "../fixtures";
 
 describe("depositState", () => {
@@ -88,11 +88,17 @@ describe("depositState", () => {
     expect(won.button).toBe("Join the list");
     const g = galleryInput("ruled");
     const lost = depositState({ ...g, guest: { ...g.guest!, challenge: { ...g.guest!.challenge, ruling: 2 } } });
-    // anyone can settle it: never "the organiser still has to"; nothing comes back to the guest
-    expect(lost.action).toBe("resolve");
-    expect(lost.button).toBe("Settle the ruling");
-    expect(lost.amount).toBe("0");
-    expect(lost.lines[1]!.text).toBe("Anyone can settle it to end the challenge.");
+    // anyone can settle it, but it pays the guest nothing: an inline option, never the main button, and the status
+    // says the deposit and the fee are lost
+    expect(lost.action).toBe("none");
+    expect(lost.status).toBe(true);
+    expect(lost.button).toBe("Deposit and fee not returned");
+    // the deposit at stake, never a big "0 ETH"
+    expect(lost.amount).toBe(exactUnitsText(g.amount, g.asset.decimals));
+    expect(lost.unit).toBe(g.asset.symbol);
+    expect(lost.lines).toHaveLength(2);
+    expect(lost.lines[1]!.text).toBe("Anyone can settle the case.");
+    expect(lost.lines[1]!.action).toEqual({ label: "Settle it", id: "resolve" });
     expect(lost.lines.map((l) => l.text).join(" ")).not.toContain("organiser still has to");
     const unruled = depositState({
       ...g,
@@ -1291,7 +1297,9 @@ describe("depositState: round 12 fixes", () => {
       allowance: 0n,
       sent: { outcome: "pending", hash: FIXTURE.tx, at: FIXTURE.nowMs - 5000, data: "0x095ea7b3", value: "0" },
     });
-    expect(view.key).toBe("earlier");
+    // the approval still confirming, as the card showed it before the reload
+    expect(view.key).toBe("signing");
+    expect(view.label).toBe("Allowing");
     expect(view.action).toBe("none");
   });
 });
@@ -1318,7 +1326,8 @@ describe("depositState: a refund the wallet refused", () => {
     expect(view.label).toBe("Turned away");
     expect(view.action).toBe("claim");
     expect(view.button).toBe("Claim my refund");
-    expect(texts(view)).toEqual(["The organiser turned you away.", "Your wallet refused the refund. Claim it below."]);
+    expect(texts(view)).toEqual(["Your wallet refused the refund.", "It waits here."]);
+    expect(view.lines[1]!.action?.id).toBe("redirect");
     expect(view.foot).toBe("This wallet cannot deposit again.");
   });
   it.each([2, 3])("still a turned-away card in phase %i", (phase) => {
@@ -1331,9 +1340,139 @@ describe("depositState: a refund the wallet refused", () => {
     const view = owedTo(3, 0, { chainNow: b.eventEnd + 60, claimDeadline: b.eventEnd + 30 });
     expect(view.label).toBe("Deposit available");
     expect(view.action).toBe("withdraw");
-    expect(texts(view)).toEqual([
-      "Attendance was not confirmed in time.",
-      "Your wallet refused the refund. Withdraw it below.",
-    ]);
+    expect(texts(view)).toEqual(["Your wallet refused the refund.", "It waits here."]);
+    expect(view.lines[1]!.action?.id).toBe("redirect");
+  });
+});
+
+describe("depositState amounts after reloads and refunds", () => {
+  it("keeps showing a token approval that is still confirming after a reload", () => {
+    const g = galleryInput("approve");
+    const data = encodeFunctionData({
+      abi: erc20Abi,
+      functionName: "approve",
+      args: ["0x00000000000000000000000000000000000000ee", 12_500_000n],
+    });
+    const view = depositState({
+      ...g,
+      sent: { outcome: "pending", hash: FIXTURE.tx, at: FIXTURE.nowMs, data, value: "0" },
+    });
+    expect(view.label).toBe("Allowing");
+    expect(view.amount).toBe("12.5");
+    expect(view.unit).toBeUndefined();
+    expect(view.lines[0]!.text).toBe("Confirming on Ethereum.");
+  });
+
+  it("says the network fee once, never 'About ≈'", () => {
+    const g = galleryInput("approve");
+    const view = depositState({ ...g, balance: 1_000_000_000_000n, fee: 183_456_789_012_345n });
+    expect(view.lines[1]!.text).toBe("About 0.000183 ETH needed for the network fee.");
+  });
+
+  it("shows a cancelled event's full refund exactly, with no ≈", () => {
+    const b = baseInput();
+    const amount = 333_333_333_333_333_333n;
+    const view = depositState({
+      ...b,
+      amount,
+      asset: { symbol: "DAI", decimals: 18, token: "0x6B175474E89094C44Da98b954EedeAC495271d0F" },
+      phase: 3,
+      guest: {
+        status: 1,
+        attended: false,
+        claimable: amount,
+        claimableEth: 0n,
+        sharePaid: 0n,
+        challenge: { state: 0, matchEndsAt: 0, arbitratorDisputeID: 0n },
+      },
+    });
+    expect(view.label).toBe("Event cancelled");
+    expect(view.amount).toBe("0.333333333333333333");
+  });
+});
+
+describe("depositState: a wallet that refuses payments", () => {
+  it("says a claim this wallet refused cannot reach it, and offers another address", () => {
+    const view = depositState(galleryInput("claim-refused"));
+    expect(view.lines[0]!.text).toBe("This wallet refuses ETH. Nothing was sent.");
+    expect(view.lines[1]!.action).toEqual({ label: "Send it to another address", id: "redirect" });
+    // a token event names its token
+    const g = galleryInput("claim-refused");
+    const token = depositState({
+      ...g,
+      amount: 25_000_000n,
+      asset: { symbol: "USDC", decimals: 6, token: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
+      guest: { ...g.guest!, claimable: 25_000_000n },
+    });
+    expect(token.lines[0]!.text).toBe("This wallet refuses USDC. Nothing was sent.");
+  });
+
+  it("tells an attendee their payout was sent and refused, links it, and offers another address", () => {
+    const view = depositState(galleryInput("payout-refused"));
+    expect(view.key).toBe("claim");
+    expect(view.lines[0]!.text).toMatch(/^Your wallet refused the payout on \d+ \w+\.$/);
+    expect(view.lines[0]!.linkIn?.href).toBe(`https://etherscan.io/tx/${FIXTURE.tx}`);
+    expect(view.lines[1]!.action?.id).toBe("redirect");
+  });
+
+  it("treats a turned-away guest's and a missed deadline's refused refund the same way", () => {
+    for (const state of ["refund-owed-dated", "deposit-refused"] as const) {
+      const view = depositState(galleryInput(state));
+      expect(view.lines[0]!.text, state).toMatch(/^Your wallet refused the refund on /);
+      expect(view.lines[0]!.linkIn, state).toBeDefined();
+      expect(view.lines[1]!.action?.id, state).toBe("redirect");
+    }
+    expect(depositState(galleryInput("refund-owed")).lines[0]!.text).toBe("Your wallet refused the refund.");
+  });
+});
+
+describe("depositState: a Safe or smart account", () => {
+  it("says the send waits in the account's queue, with a way out once it was rejected there", () => {
+    const view = depositState(galleryInput("queued"));
+    expect(view.key).toBe("earlier");
+    expect(view.lines[0]!.text).toBe("Waiting in your smart account's queue.");
+    expect(view.lines[1]!.action?.id).toBe("forget");
+    expect(view.lines.map((l) => l.text).join(" ")).not.toMatch(/did not go through|Nothing left your wallet/);
+  });
+});
+
+describe("depositState: round 13 fixes", () => {
+  it("a guest left off the list is told where the deposit goes as soon as the challenge window closes", () => {
+    const c = galleryInput("challenge");
+    const view = depositState({
+      ...c,
+      history: { txHash: FIXTURE.tx },
+      chainNow: c.challengeEndsAt! + 60,
+    });
+    expect(view.key).toBe("not-attended");
+    expect(view.lines[0]!.text).toBe("Your deposit goes to the guests who came.");
+    expect(view.lines[1]!.text).toBe("Transactions");
+    expect(view.lines[1]!.link?.label).toBe("Deposit");
+    expect(view.button).toBe("Challenges have closed");
+  });
+
+  it("a settled case says the deposit (and, when ruled against, the fee) did not come back", () => {
+    const d = galleryInput("not-attended");
+    const settled = (ruling: number) =>
+      depositState({
+        ...d,
+        history: { txHash: FIXTURE.tx, challengeTx: FIXTURE.tx },
+        guest: { ...d.guest!, challenge: { ...d.guest!.challenge, state: 3, ruling } },
+      });
+    expect(settled(2).button).toBe("Deposit and fee not returned");
+    expect(settled(2).lines).toHaveLength(2);
+    // no ruling returns half the fee left: only the deposit is lost
+    expect(settled(0).button).toBe("Deposit not returned");
+  });
+
+  it("a deposit made before the event says how it comes back, and keeps the deposit link to copy", () => {
+    const done = depositState(galleryInput("done"));
+    expect(done.key).toBe("done");
+    expect(done.lines.map((l) => l.text)).toEqual(["Come and check in to get it back."]);
+    expect(done.action).toBe("copy");
+    expect(done.foot).toBe("Paste it in Luma for approval.");
+    const live = depositState(galleryInput("live-done"));
+    expect(live.lines.map((l) => l.text)).toEqual(["Check in on Luma to get it back."]);
+    expect(live.foot).toBe("Paste it in Luma at check-in.");
   });
 });

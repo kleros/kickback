@@ -10,6 +10,8 @@ export interface WalletDeposits {
   paid?: { amount: bigint; block: bigint; tx: Hash; eth: boolean };
   /** The wallet's challenge of the list (Challenged): the transaction that paid the Kleros fee. */
   challengeTx?: Hash;
+  /** The latest payment to this wallet that it refused (PaymentFailed), until a later payment out to it (Paid). */
+  refused?: { amount: bigint; block: bigint; tx: Hash; eth: boolean };
 }
 
 type GuestLog = {
@@ -19,8 +21,11 @@ type GuestLog = {
   blockNumber: bigint | null;
 };
 
-/** Deposited, Rejected, Paid and Challenged logs, in chain order, folded per lower-case wallet. */
-export function foldGuestLogs(logs: readonly GuestLog[]) {
+/**
+ * Deposited, Rejected, Paid, PaymentFailed and Challenged logs, in chain order, folded per lower-case wallet. A
+ * refused payment counts when it is in the event's asset (`token` set: eth false) or, in an ETH event, any refusal.
+ */
+export function foldGuestLogs(logs: readonly GuestLog[], token = false) {
   const byWallet = new Map<string, WalletDeposits>();
   for (const log of logs) {
     if (log.blockNumber === null || !log.transactionHash) continue;
@@ -34,13 +39,24 @@ export function foldGuestLogs(logs: readonly GuestLog[]) {
       seen.refundedBlock = undefined;
     } else if (log.eventName === "Rejected") seen.refundedBlock = log.blockNumber;
     else if (log.eventName === "Challenged") seen.challengeTx = log.transactionHash;
-    else if (log.eventName === "Paid")
+    else if (log.eventName === "PaymentFailed") {
+      if (!token || !log.args.eth)
+        seen.refused = {
+          amount: log.args.amount ?? 0n,
+          block: log.blockNumber,
+          tx: log.transactionHash,
+          eth: log.args.eth ?? false,
+        };
+    } else if (log.eventName === "Paid") {
       seen.paid = {
         amount: log.args.amount ?? 0n,
         block: log.blockNumber,
         tx: log.transactionHash,
         eth: log.args.eth ?? false,
       };
+      // the refused money was taken since (a claim, possibly to another address, or a later send)
+      if (!token || !log.args.eth) seen.refused = undefined;
+    }
   }
   return byWallet;
 }

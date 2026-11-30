@@ -1,5 +1,13 @@
 import { presenceEventAbi } from "@kickback/contracts";
-import { challengeOf, isAddressStrict, KickbackError, LUMA_URL, readEvent, type EventInfo } from "@kickback/core";
+import {
+  challengeOf,
+  displayName,
+  isAddressStrict,
+  KickbackError,
+  LUMA_URL,
+  readEvent,
+  type EventInfo,
+} from "@kickback/core";
 import { parseAbi } from "viem";
 
 import { DEFAULT_CHAIN_ID } from "@/config/chains";
@@ -135,7 +143,8 @@ export async function loadEvent(
     casesSent,
     ruledCases,
     waitingAnswerEnds,
-    eventName: info.name,
+    // invisible and direction-changing characters never reach the page: a name cannot pose as another
+    eventName: displayName(info.name, `${info.contract.slice(0, 6)}…${info.contract.slice(-4)}`),
     clock: null,
     lumaUrl: LUMA_URL.test(info.url) ? info.url : undefined,
   };

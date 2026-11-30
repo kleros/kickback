@@ -87,15 +87,16 @@ const REJECTED = getAbiItem({ abi: presenceEventAbi, name: "Rejected" });
 const PAID = getAbiItem({ abi: presenceEventAbi, name: "Paid" });
 const HELD_SPLIT = getAbiItem({ abi: presenceEventAbi, name: "HeldShareSplit" });
 const CHALLENGED = getAbiItem({ abi: presenceEventAbi, name: "Challenged" });
+const PAYMENT_FAILED = getAbiItem({ abi: presenceEventAbi, name: "PaymentFailed" });
 
 export const depositsKey = (contract: string) => ["event-deposits", DEFAULT_CHAIN_ID, contract.toLowerCase()] as const;
 
 /** Deposit, turn-away, payment and challenge logs, from `fromBlock` (the event's creation, or the factory's deploy). */
-export function useEventDeposits(contract: Address | undefined, fromBlock: number | undefined) {
+export function useEventDeposits(contract: Address | undefined, fromBlock: number | undefined, token = false) {
   const client = usePublicClient({ chainId: DEFAULT_CHAIN_ID });
 
   return useQuery<EventDeposits>({
-    queryKey: [...depositsKey(contract ?? ""), fromBlock],
+    queryKey: [...depositsKey(contract ?? ""), fromBlock, token],
     enabled: client !== undefined && contract !== undefined && fromBlock !== undefined,
     staleTime: STALE_TIME.live,
     refetchInterval: 30_000,
@@ -105,7 +106,7 @@ export function useEventDeposits(contract: Address | undefined, fromBlock: numbe
           getLogs: ({ fromBlock: a, toBlock: b }) =>
             client!.getLogs({
               address: contract!,
-              events: [DEPOSITED, REJECTED, PAID, HELD_SPLIT, CHALLENGED],
+              events: [DEPOSITED, REJECTED, PAID, HELD_SPLIT, CHALLENGED, PAYMENT_FAILED],
               fromBlock: a,
               toBlock: b,
             }),
@@ -113,7 +114,10 @@ export function useEventDeposits(contract: Address | undefined, fromBlock: numbe
         },
         fromBlock!,
       );
-      const byWallet = foldGuestLogs(logs.filter((log) => log.eventName !== "HeldShareSplit"));
+      const byWallet = foldGuestLogs(
+        logs.filter((log) => log.eventName !== "HeldShareSplit"),
+        token,
+      );
       const heldSplit = logs.reduce(
         (sum, log) => (log.eventName === "HeldShareSplit" ? sum + (log.args.each ?? 0n) : sum),
         0n,

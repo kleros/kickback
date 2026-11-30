@@ -86,6 +86,9 @@
   max-width: 40rem;
   text-wrap: pretty;
 }
+.home-connect {
+  margin-top: 12px;
+}
 .home-mine {
   margin-top: 8px;
 }

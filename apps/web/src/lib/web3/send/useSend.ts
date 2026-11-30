@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+
 import { errorText as coreErrorText, gasLimitFor as coreGasLimitFor } from "@kickback/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getAccount, getConnectorClient, getPublicClient, sendTransaction } from "@wagmi/core";
@@ -15,7 +17,7 @@ import { DEFAULT_CHAIN_ID, isDevWalletOnly } from "@/config/chains";
 
 import { sendLock, type SendHold } from "./lock";
 import { sendTx, type SendArgs, type SendDeps, type SendWallet } from "./send";
-import { createSentTxStore, reconcileSentTx, type SentTx, type SentTxOutcome } from "./sentTx";
+import { createSentTxStore, reconcileSentTx, SENT_TX_PREFIX, type SentTx, type SentTxOutcome } from "./sentTx";
 
 const browserStorage = () => {
   try {
@@ -126,6 +128,18 @@ const SENT_TX_POLL_MS = 4_000;
 /** The connected account's last send to `contract` from this browser, checked until it settles. */
 export function useSentTx(contract: Address | undefined) {
   const { address } = useAccount();
+  const queryClient = useQueryClient();
+  // another tab of this browser sent, or settled, a transaction: every tab locks its buttons or reads its effect now
+  useEffect(() => {
+    const on = (e: StorageEvent) => {
+      if (e.key !== null && !e.key.startsWith(SENT_TX_PREFIX)) return;
+      // a record removed (its transaction settled in the other tab, or storage cleared): read the chain again
+      if (e.key === null || e.newValue === null) void queryClient.invalidateQueries();
+      else void queryClient.invalidateQueries({ queryKey: ["sent-tx"] });
+    };
+    window.addEventListener("storage", on);
+    return () => window.removeEventListener("storage", on);
+  }, [queryClient]);
 
   return useQuery({
     queryKey: sentTxQueryKey(DEFAULT_CHAIN_ID, contract, address),

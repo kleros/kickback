@@ -1,6 +1,15 @@
 import { presenceEventAbi } from "@kickback/contracts";
 import { challengeOf, readGuest } from "@kickback/core";
-import { encodeFunctionData, erc20Abi, parseAbi, zeroAddress, type Address, type PublicClient } from "viem";
+import {
+  encodeFunctionData,
+  erc20Abi,
+  isAddress,
+  isAddressEqual,
+  parseAbi,
+  zeroAddress,
+  type Address,
+  type PublicClient,
+} from "viem";
 
 import { executeRulingRequest, readSolved } from "@/lib/kleros/ruling";
 
@@ -13,8 +22,12 @@ export async function readGuestMoney(
   wallet: Address,
   token: Address | undefined,
 ): Promise<GuestState & { allowance?: bigint; tokenBalance?: bigint }> {
-  const [guest, allowance, tokenBalance] = await Promise.all([
+  const [guest, owed, allowance, tokenBalance] = await Promise.all([
     readGuest(client, contract, wallet),
+    // a pushed payment or refund this wallet refused, kept for it
+    client
+      .readContract({ address: contract, abi: presenceEventAbi, functionName: "owed", args: [wallet] })
+      .catch(() => undefined),
     token
       ? client.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [wallet, contract] })
       : undefined,
@@ -58,6 +71,7 @@ export async function readGuestMoney(
   const ruled = guest.attended ? await readRuledCases(client, contract, wallet) : undefined;
   return {
     ...guest,
+    owed,
     challenge: { ...guest.challenge, ruling, isRuled, appeal },
     ...(ruled?.ruledCase ? { ruledCase: ruled.ruledCase } : {}),
     ...(ruled?.cameRuled !== undefined ? { cameRuled: ruled.cameRuled } : {}),
@@ -190,12 +204,30 @@ export const RESOLVER_ABI = parseAbi(["function disputes(uint256) view returns (
 export const claimAmount = (amount: bigint, ethAmount: bigint, token: Address | undefined) =>
   !token ? amount + ethAmount : amount > 0n ? amount : ethAmount;
 
-/** withdraw(to = the wallet itself): payouts, refunds and challenge money all come out this way. */
-export const withdrawRequest = (contract: Address, wallet: Address) => ({
+/**
+ * withdraw(to): payouts, refunds and challenge money all come out this way, to the wallet itself unless the guest
+ * names another address (their wallet refuses the payment).
+ */
+export const withdrawRequest = (contract: Address, wallet: Address, to: Address = wallet) => ({
   to: contract,
   value: 0n,
-  data: encodeFunctionData({ abi: presenceEventAbi, functionName: "withdraw", args: [wallet] }),
+  data: encodeFunctionData({ abi: presenceEventAbi, functionName: "withdraw", args: [to] }),
 });
+
+/**
+ * What is wrong with an address typed to receive a claim or withdrawal, in plain words, or null when it can be used.
+ * Never the zero address, the event itself, or the connected wallet (it is the one refusing the payment).
+ */
+export function redirectProblem(typed: string, contract: Address, wallet: Address): string | null {
+  const t = typed.trim();
+  if (!t) return "Paste the address to send it to.";
+  if (!/^0x[0-9a-fA-F]{40}$/.test(t)) return "Paste a full address: 0x followed by 40 characters.";
+  if (!isAddress(t)) return "This address has a typo (its capital letters do not match). Copy it again.";
+  if (isAddressEqual(t, zeroAddress)) return "This is the zero address: nobody can use money sent there.";
+  if (isAddressEqual(t, contract)) return "This is the event's own contract. Use an address you control.";
+  if (isAddressEqual(t, wallet)) return "This is the wallet that refuses the payment. Use another address you control.";
+  return null;
+}
 
 /** Re-reads the contract right before the wallet prompt, so the amount on the card is the amount signed. */
 export async function prepareGuestMoney(
@@ -207,6 +239,8 @@ export async function prepareGuestMoney(
   token?: Address,
   /** "settle" only: the guest whose ruled case is settled (never the connected wallet's own). */
   staker?: Address,
+  /** "claim" and "withdraw" only: another address to send the money to. */
+  to?: Address,
 ) {
   if (action === "settle") {
     if (!staker) throw new Error("No ruled case to settle. Reload the page.");
@@ -266,5 +300,9 @@ export async function prepareGuestMoney(
     args: [wallet],
   });
   if (claimAmount(amount, ethAmount, token) !== shownAmount) throw new Error("The amount changed. Try again.");
-  return withdrawRequest(contract, wallet);
+  if (to !== undefined) {
+    const problem = redirectProblem(to, contract, wallet);
+    if (problem) throw new Error(`${problem} Nothing was sent.`);
+  }
+  return withdrawRequest(contract, wallet, to);
 }

@@ -21,6 +21,8 @@ const ACTIONS: TicketActions = {
   execute: noop,
   settle: noop,
   recheck: noop,
+  redirect: noop,
+  forget: noop,
 };
 const VERIFIED = {
   contract: "0x6c2d4D1bC2B0aCe3F2A9f0f1b7f4f4a1d9e3B2a1",

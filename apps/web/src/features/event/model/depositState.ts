@@ -1,5 +1,5 @@
 import { readableUnits } from "@kickback/core";
-import { formatUnits, type Address, type Hash } from "viem";
+import { decodeFunctionData, erc20Abi, formatUnits, type Address, type Hash, type Hex } from "viem";
 
 import { CLOSE_SLACK } from "@/lib/web3/chain-time/chainTime";
 import type { SendErrorKind, SentTxOutcome } from "@/lib/web3/send";
@@ -62,6 +62,20 @@ export type MoneyAction =
 /** The deposit() selector: the same for ETH and token events. */
 export const DEPOSIT_DATA = "0xd0e30db0";
 
+/**
+ * The amount an ERC-20 approve(spender, amount) call data allows, or undefined when it is not an approval. A
+ * malformed approval (it cannot be decoded) gives null: the card then shows the deposit it was sent for.
+ */
+export function approvedAmount(data: string): bigint | null | undefined {
+  if (!data.toLowerCase().startsWith("0x095ea7b3")) return undefined;
+  try {
+    const { args } = decodeFunctionData({ abi: erc20Abi, data: data as Hex });
+    return args[1] as bigint;
+  } catch {
+    return null;
+  }
+}
+
 export interface GuestState {
   /** 0 None, 1 Staker, 2 Rejected, 3 Refunded. */
   status: number;
@@ -71,6 +85,8 @@ export interface GuestState {
   /** Challenge money, in ETH. */
   claimableEth: bigint;
   sharePaid: bigint;
+  /** A pushed payment or refund in the event's asset that this wallet refused: it waits to be claimed. */
+  owed?: bigint;
   challenge: {
     state: number;
     matchEndsAt: number;
@@ -167,6 +183,8 @@ export interface DepositInput {
     finishedAt?: number;
     /** A "settle": the case it settled (the card's next ruled case is another one by then). */
     settledCase?: { wallet: Address; arbitratorDisputeID?: bigint };
+    /** A claim or withdrawal sent to another address than the wallet itself (a wallet that refuses payments). */
+    to?: Address;
   };
   /** Phase 1 after the challenge window: whether payouts can be released now, and with which expired challenges. */
   release?: {
@@ -226,9 +244,21 @@ export interface DepositInput {
     paidTx?: Hash;
     /** This wallet's challenge of the list: the transaction that paid the Kleros fee. */
     challengeTx?: Hash;
+    /** The latest payment to this wallet that it refused (PaymentFailed), not taken since. */
+    refusedTx?: Hash;
+    /** Unix seconds of that refused payment. */
+    refusedAt?: number;
   };
   /** The browser's record of the last deposit sent, as reconciled with the network. */
-  sent?: { outcome: SentTxOutcome; hash: Hash; at: number; data?: string; value?: string } | null;
+  sent?: {
+    outcome: SentTxOutcome;
+    hash: Hash;
+    at: number;
+    data?: string;
+    value?: string;
+    /** Sent from a Safe or another smart account: it waits in that account's own queue. */
+    contractAccount?: boolean;
+  } | null;
   send: {
     account?: Address;
     status: "idle" | "pending" | "success" | "error";
@@ -284,6 +314,17 @@ export interface DepositInput {
 
 export type Tone = "pri" | "warn" | "err";
 
+/**
+ * The inline actions a card line can carry: check the balance again, settle another guest's ruled case (or the
+ * guest's own lost one, which pays them nothing, so it is never the card's main button), send the
+ * money waiting here to another address (a wallet that refuses payments), forget a send a smart account's queue
+ * dropped.
+ */
+export type LineActionId = "recheck" | "settle" | "resolve" | "redirect" | "forget";
+
+/** The line action that opens "Send it to another address". */
+export const REDIRECT_ACTION = { label: "Send it to another address", id: "redirect" } as const;
+
 export interface StatusLine {
   text: string;
   tone?: Tone;
@@ -293,7 +334,7 @@ export interface StatusLine {
   /** Part of the text itself as a link (`label` is a piece of `text`): "Kleros ruled on case 1712 (0x…)." */
   linkIn?: { label: string; href: string };
   /** An inline action the card wires up. */
-  action?: { label: string; id: "recheck" | "settle" };
+  action?: { label: string; id: LineActionId };
   /** The line that explains the amount: a success line above the card replaces the other line, never this one. */
   keep?: true;
 }
@@ -422,6 +463,9 @@ export const LIVE_FOOT = "Turned away after the start? No refund.";
 /** The line a live event's deposit card leads with, where it has room. */
 export const LIVE_LINE = "Started: deposit once you are let in.";
 export { CLOSE_SLACK };
+/** A guest Kleros ruled did not come: the status in place of a button (the deposit and the Kleros fee are gone). */
+export const LOST_BOTH = "Deposit and fee not returned";
+
 const PENDING_STAGE_2_MS = 60_000;
 const PENDING_STAGE_3_MS = 5 * 60_000;
 
@@ -510,17 +554,41 @@ const shortWallet = (w: string) => `${w.slice(0, 6)}…${w.slice(-4)}`;
  * short line with its transaction, above the next state's first line (two lines, so the card keeps its height).
  */
 export function depositState(input: DepositInput): DepositView {
-  const view = depositViewInner(input);
+  const inner = depositViewInner(input);
+  // a Safe's or smart account's send waits in its own queue: say so, and let the guest forget one they rejected there
+  const queued =
+    input.wallet.status === "connected" &&
+    input.sent?.outcome === "pending" &&
+    input.sent.contractAccount === true &&
+    (inner.key === "earlier" || inner.key === "pending" || inner.key === "signing") &&
+    inner.button !== "Confirm in your wallet";
+  const view: DepositView = queued
+    ? {
+        ...inner,
+        lines: [
+          { text: "Waiting in your smart account's queue.", tone: "pri" },
+          { text: "Approve or reject it there.", action: { label: "I rejected it", id: "forget" } },
+        ],
+      }
+    : inner;
   const ms = input.moneySend;
   const mine =
     !!ms?.account && !!input.wallet.address && ms.account.toLowerCase() === input.wallet.address.toLowerCase();
   if (!mine || input.wallet.status !== "connected" || ms.status !== "success" || !ms.hash) return view;
-  if (!(["release", "resolve", "settle", "execute"] as MoneyAction[]).includes(ms.action)) return view;
+  // a claim or withdrawal sent to another address: said with that address, as it is not this wallet's balance
+  const redirected = (ms.action === "claim" || ms.action === "withdraw") && !!ms.to;
+  if (!redirected && !(["release", "resolve", "settle", "execute"] as MoneyAction[]).includes(ms.action)) return view;
   if (ms.finishedAt !== undefined && input.wallNow - ms.finishedAt > SUCCESS_LINE_MS) return view;
   if (view.key === "signing" || view.key === "earlier" || view.receipt || view.lines.some((l) => l.tone === "err"))
     return view;
-  const text =
-    ms.action === "release"
+  const sentUnit = ms.unit ?? input.asset.symbol;
+  const sentText =
+    ms.amount !== undefined
+      ? `${unitsText(ms.amount, ms.unit === "ETH" ? 18 : input.asset.decimals)} ${sentUnit}`
+      : undefined;
+  const text = redirected
+    ? `Sent ${sentText ? `${sentText} ` : ""}to ${shortWallet(ms.to!)}.`
+    : ms.action === "release"
       ? "Payouts released."
       : ms.action === "execute"
         ? "Ruling recorded."
@@ -620,7 +688,10 @@ function depositViewInner(input: DepositInput): DepositView {
   const done = (tx: Hash, when?: number): DepositView => ({
     key: when === undefined ? "done" : "already",
     label: "Deposit sent",
-    lines: awaitingList ? awaitingLines : [],
+    // before the end: how the deposit comes back (Luma is where guests are checked in)
+    lines: awaitingList
+      ? awaitingLines
+      : [{ text: live ? "Check in on Luma to get it back." : "Come and check in to get it back." }],
     receipt: receipt(tx, when),
     ...(awaitingList
       ? { action: "none" as const, button: "Waiting for the list", status: true, disabled: true, foot: null }
@@ -667,6 +738,9 @@ function depositViewInner(input: DepositInput): DepositView {
 
   const moneySend =
     input.moneySend?.account?.toLowerCase() === wallet.address?.toLowerCase() ? input.moneySend : undefined;
+  // what a claim or withdrawal pays out: challenge money is ETH even in a token event
+  const transferUnit = () =>
+    isToken && input.guest && input.guest.claimable === 0n && input.guest.claimableEth > 0n ? "ETH" : sym;
   // the card's lines are short: a refusal gets one plain line, the full reason stays for the organiser pages
   const refusedWhy = (action: MoneyAction, name: string | undefined): string | undefined => {
     if (!name) return undefined;
@@ -685,6 +759,8 @@ function depositViewInner(input: DepositInput): DepositView {
         {
           TooLate: "The claim deadline has passed. Nothing was sent.",
           NothingToWithdraw: "Nothing is left to claim. Nothing was sent.",
+          // the payment itself was refused: this wallet does not take the asset (a contract wallet, a blocked token)
+          TransferFailed: `This wallet refuses ${transferUnit()}. Nothing was sent.`,
         } as Record<string, string>
       )[name];
     if (action === "release")
@@ -717,6 +793,11 @@ function depositViewInner(input: DepositInput): DepositView {
         }
       : undefined;
   const guest = connected ? input.guest : undefined;
+  const refusedTransfer = () =>
+    moneySend?.status === "error" &&
+    (moneySend.action === "claim" || moneySend.action === "withdraw") &&
+    moneySend.errorKind === "refused" &&
+    moneySend.errorName === "TransferFailed";
   const readOnly = (
     key: DepositStateKey,
     label: string,
@@ -748,10 +829,14 @@ function depositViewInner(input: DepositInput): DepositView {
   ): DepositView =>
     switchOr({
       key,
-      amount: owed(value, unit),
+      // exactly the deposit back (a cancelled event, a turned-away refund): shown in full, like the deposit itself
+      amount: value === amount && unit === undefined ? amt : owed(value, unit),
       unit,
       label,
-      lines: [errorFor("claim") ?? errorFor("withdraw") ?? lines].flat(),
+      // this wallet refused the payment: the money can go to another address the guest owns instead
+      lines: refusedTransfer()
+        ? [errorFor("claim") ?? errorFor("withdraw")!, { text: "", action: REDIRECT_ACTION }]
+        : [errorFor("claim") ?? errorFor("withdraw") ?? lines].flat(),
       action: key,
       button: button ?? (key === "claim" ? "Claim" : "Withdraw my deposit"),
       disabled: input.busy,
@@ -792,6 +877,23 @@ function depositViewInner(input: DepositInput): DepositView {
       status: false,
     };
   }
+  // a token approval for this event's deposit, still confirming after a reload: the same view as before it
+  const approving =
+    connected && isToken && input.sent?.outcome === "pending" && input.sent.data
+      ? approvedAmount(input.sent.data)
+      : undefined;
+  if (approving !== undefined)
+    return {
+      ...readOnly(
+        "signing",
+        "Allowing",
+        [{ text: `Confirming on ${chain.name}.`, tone: "pri", link: etherscan(input.sent!.hash) }],
+        approving ?? amount,
+      ),
+      button: "Confirming",
+      glyph: "arc",
+      status: false,
+    };
   if (connected && input.sent?.outcome === "pending" && input.sent.data && !isDepositRecord(input.sent))
     return {
       ...readOnly(
@@ -825,17 +927,22 @@ function depositViewInner(input: DepositInput): DepositView {
       guest.claimable > 0n && guest.claimableEth > 0n && isToken
         ? [{ text: `Plus ${ethText(guest.claimableEth)} ETH from your challenge.` }]
         : [];
+    // a payment this wallet refused: "Your wallet refused the refund on 3 Dec.", the refused transaction linked, and
+    // the way to send it to another address the guest owns (the same wallet is likely to refuse it again)
+    const refusedHref = history?.refusedTx ? txHref(explorer, history.refusedTx) : undefined;
+    const refusedLine = (what: "refund" | "payout"): StatusLine => {
+      const on = history?.refusedAt !== undefined ? ` on ${input.dayText(history.refusedAt)}` : "";
+      const label = `refused the ${what}${on}`;
+      return { text: `Your wallet ${label}.`, ...(refusedHref ? { linkIn: { label, href: refusedHref } } : {}) };
+    };
+    const waitsHere: StatusLine = { text: "It waits here.", action: REDIRECT_ACTION };
     // turned away, but the wallet refused the refund: it waits here (a turned-away wallet never earns a share)
     if (guest.status === 2)
       return moneyAction(
         "claim",
         "Turned away",
         value,
-        [
-          { text: "The organiser turned you away." },
-          { text: "Your wallet refused the refund. Claim it below." },
-          ...both,
-        ],
+        [refusedLine("refund"), waitsHere, ...both],
         unit,
         "Claim my refund",
         depositsOpen(input.phase, input.eventEnd, input.chainNow) || input.chainNow === undefined
@@ -860,16 +967,11 @@ function depositViewInner(input: DepositInput): DepositView {
       );
     // a refund someone sent after the missed deadline that this wallet refused: it waits here
     if (input.phase === 0 && guest.status === 3)
-      return moneyAction(
-        "withdraw",
-        "Deposit available",
-        value,
-        [
-          { text: "Attendance was not confirmed in time." },
-          { text: "Your wallet refused the refund. Withdraw it below." },
-        ],
-        unit,
-      );
+      return moneyAction("withdraw", "Deposit available", value, [refusedLine("refund"), waitsHere], unit);
+    // the payout was pushed to this wallet and refused (owed): said, with the refused transaction, before anything
+    // else, so the guest knows a payment was tried and can send it elsewhere
+    if (input.phase === 2 && guest.attended && (guest.owed ?? 0n) > 0n && history?.refusedTx)
+      return moneyAction("claim", "Ready to claim", value, [refusedLine("payout"), waitsHere, ...both], unit);
     if (input.phase === 2 && guest.attended) {
       // another guest's case was ruled "did not come" (or not either way) and is not settled yet: settling it first
       // splits its held share among the attendees, so one claim then pays the higher share (claiming now would
@@ -1104,23 +1206,26 @@ function depositViewInner(input: DepositInput): DepositView {
   const ruledCase = (c: NonNullable<typeof challenge>): DepositView | undefined => {
     if (!c.isRuled || c.ruling === undefined || c.ruling > 2) return undefined;
     const error = errorFor("resolve");
-    // ruled "did not come": nothing comes back to the guest, but anyone can settle it, so the guest can too
+    // ruled "did not come": nothing comes back to the guest. Settling is optional (anyone can), so it is an inline
+    // link, never the card's main button, and the status says plainly that the deposit and the fee are lost
     if (c.ruling === 2)
       return switchOr({
         key: "resolve",
         label: "Kleros has ruled",
-        amount: ethText(resolveRefund(c)),
-        unit: "ETH",
+        // the deposit at stake, as the card showed while the case was with Kleros (never a big "0 ETH")
+        amount: amt,
+        unit: sym,
         lines: error
           ? [error]
           : [
               { text: "Kleros jurors ruled you did not come.", tone: "pri", link: caseLink(c) },
-              { text: "Anyone can settle it to end the challenge." },
+              { text: "Anyone can settle the case.", action: { label: "Settle it", id: "resolve" } },
             ],
-        action: "resolve",
-        button: "Settle the ruling",
+        action: "none",
+        button: LOST_BOTH,
+        status: true,
         disabled: input.busy,
-        foot: "The fee left goes to whoever sent it to Kleros.",
+        foot: "Settling it sends nothing back to you.",
         shake: error !== undefined,
       });
     // the Kleros cost can rise between the challenge and the match: then only part of the fee comes back
@@ -1180,6 +1285,8 @@ function depositViewInner(input: DepositInput): DepositView {
   const ruled = challenge?.state === 3 && !guest?.attended;
   const refusedToRule = ruled && challenge?.ruling === 0;
   const ruledText = refusedToRule ? "Kleros jurors did not rule either way." : "Kleros jurors ruled you did not come.";
+  // what a settled case cost the guest: no ruling returns half the fee left, so only the deposit is lost then
+  const ruledLoss = refusedToRule ? "Deposit not returned" : LOST_BOTH;
 
   if (guest?.status === 1 && input.phase === 2 && !guest.attended && challenge?.state === 2)
     return ruledCase(challenge) ?? withKleros(challenge);
@@ -1194,7 +1301,7 @@ function depositViewInner(input: DepositInput): DepositView {
       ],
       amount,
       undefined,
-      "Nothing left to do",
+      ruled ? ruledLoss : "Nothing left to do",
     );
 
   if (guest?.status === 1 && input.phase === 1) {
@@ -1315,7 +1422,7 @@ function depositViewInner(input: DepositInput): DepositView {
         [{ text: ruledText }, ...[proofLine(undefined, true)].filter((l): l is StatusLine => !!l)],
         amount,
         undefined,
-        "Nothing left to do",
+        ruledLoss,
       );
     if (!input.challengeEndsAt)
       return readOnly(
@@ -1426,10 +1533,11 @@ function depositViewInner(input: DepositInput): DepositView {
     return readOnly(
       "not-attended",
       "Not on the attendance list",
-      [{ text: "The challenge window has closed." }, ...[proofLine()].filter((l): l is StatusLine => !!l)],
+      // the money's fate, said as soon as the window closes (not only once payouts are released)
+      [{ text: "Your deposit goes to the guests who came." }, ...[proofLine()].filter((l): l is StatusLine => !!l)],
       amount,
       undefined,
-      "Nothing left to do",
+      "Challenges have closed",
     );
   }
 
@@ -1996,7 +2104,7 @@ function depositViewInner(input: DepositInput): DepositView {
         label: "Refundable deposit",
         lines: [
           { text: `${ethText(input.balance)} ETH available`, tone: "err", action: recheck },
-          { text: `About ${ethText(input.fee)} ETH needed for the network fee.` },
+          { text: `About ${ethText(input.fee).replace(/^≈/, "")} ETH needed for the network fee.` },
         ],
         action: "none",
         button: "Not enough ETH for the fee",

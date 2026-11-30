@@ -16,7 +16,13 @@ import { phaseLabel, type Phase } from "../model/phase";
 import type { Gate } from "../model/shared";
 import { PHASE_TONE, shortHex } from "../model/view";
 
-export function PhasePill({ phase, event }: { phase: Phase; event?: { capacity: number; stakerCount: number } }) {
+export function PhasePill({
+  phase,
+  event,
+}: {
+  phase: Phase;
+  event?: { capacity: number; stakerCount: number; openCases?: number; reservedPool?: bigint };
+}) {
   return (
     <span className="og-phase" data-tone={PHASE_TONE[phase]} data-testid="phase">
       {event ? phaseLabel(phase, event) : phase}

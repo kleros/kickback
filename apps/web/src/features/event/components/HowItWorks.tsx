@@ -267,20 +267,20 @@ function SplitFigure({ example }: { example: ShareExample }) {
   const waitLabel = heldLabel(example.pending, deciding, ruled);
   // the event is over once the list exists: what happened is told in the past tense
   const past = example.basis === "paid" || example.basis === "list" || example.basis === "final";
-  const paid = example.basis === "paid";
+  // payouts released (the share is set): not yet paid, so the money is told in the present tense
+  const released = example.basis === "paid";
   const gap = 388 / shown;
   const xs = Array.from({ length: shown }, (_, i) => 10 + gap / 2 + i * gap);
   const attendX = xs.slice(0, shown - shownNo - shownHeld);
   const heldX = xs.slice(shown - shownNo - shownHeld, shown - shownNo);
   const noX = xs.slice(shown - shownNo);
-  // a rounded amount carries "≈" once, where it is correct maths: on the sum, not on each figure
+  // a rounded term keeps its "≈"; the sum shows "≈" instead of "=" when any term is rounded
   const cut = (s: string) => s.replace(/^[~≈]/, "");
   const pool = cut(text(example.pool));
   const bonusRaw = text(example.bonus);
   const backRaw = text(example.back);
-  const bonus = cut(bonusRaw);
-  const approx = /^[~≈]/.test(bonusRaw) || /^[~≈]/.test(backRaw);
   const amount = text(example.back - example.bonus);
+  const approx = /^[~≈]/.test(bonusRaw) || /^[~≈]/.test(backRaw) || /^[~≈]/.test(amount);
   const pillW = Math.max(76, (pool.length + unit.length + 1) * 8 + 20);
   const poolX = noX.length
     ? Math.min(Math.max(noX.reduce((a, b) => a + b, 0) / noX.length, pillW / 2 + 6), 402 - pillW / 2)
@@ -322,20 +322,14 @@ function SplitFigure({ example }: { example: ShareExample }) {
         </span>
       </>
     );
-  const split = paid
-    ? ways === 1
-      ? "went to the one attendee"
-      : `was split ${ways} ways`
-    : ways === 1
-      ? "goes to the one attendee"
-      : `is split ${ways} ways`;
+  const split = ways === 1 ? "goes to the one attendee" : `is split ${ways} ways`;
   const countedAria = counted.length ? ` Still counted: ${listText(counted)}.` : "";
   const ariaLabel = none
     ? inWait > 0
-      ? `${depositsText}: ${example.attend} on the list.${paid ? heldNote : countedAria}`
-      : `${depositsText}: everyone ${past ? "attended" : "attends"}, so each attendee ${paid ? "got" : "gets"} their deposit back.`
+      ? `${depositsText}: ${example.attend} on the list.${released ? heldNote : countedAria}`
+      : `${depositsText}: everyone ${past ? "attended" : "attends"}, so each attendee gets their deposit back.`
     : past
-      ? `${depositsText}: ${example.attend} ${example.attend === 1 ? "guest attended" : "guests attended"} and ${example.noShows} did not. The ${noShowsPossessive} ${pool} ${unit} ${split}.${paid ? heldNote : countedAria}`
+      ? `${depositsText}: ${example.attend} ${example.attend === 1 ? "guest attended" : "guests attended"} and ${example.noShows} did not. The ${noShowsPossessive} ${pool} ${unit} ${split}.${released ? heldNote : countedAria}`
       : `${depositsText}: ${example.attend} ${example.attend === 1 ? "guest attends" : "guests attend"} and ${example.noShows} ${example.noShows === 1 ? "does" : "do"} not. The ${noShowsPossessive} ${pool} ${unit} ${split}.`;
 
   return (
@@ -398,7 +392,7 @@ function SplitFigure({ example }: { example: ShareExample }) {
           <b>
             {attendees} {attendees === 1 ? "attendee" : "attendees"}
           </b>
-          +{bonus} {unit}
+          +{bonusRaw} {unit}
           {attendees === 1 ? "" : " each"}
         </span>
         {inWait > 0 && (
@@ -417,9 +411,10 @@ function SplitFigure({ example }: { example: ShareExample }) {
         </span>
       </div>
       <div className="how-sum" data-testid="how-sum" data-back={example.back.toString()} data-attend={example.attend}>
-        <span>{paid ? "Each attendee got back" : "Each attendee gets back"}</span>
+        {/* settling a held case can only keep the share or raise it: "at least" while one is held */}
+        <span>{example.held > 0 ? "Each attendee gets at least" : "Each attendee gets back"}</span>
         <b>
-          {amount} + {bonus} {approx ? "≈" : "="} {cut(backRaw)} {unit}
+          {amount} + {bonusRaw} {approx ? "≈" : "="} {cut(backRaw)} {unit}
         </b>
       </div>
       <p className="how-note">{note}</p>

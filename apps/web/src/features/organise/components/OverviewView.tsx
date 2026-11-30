@@ -79,6 +79,21 @@ export function OverviewScreen({ court }: { court: string }) {
       ? ""
       : `${refusedLeft === 1 ? "1 guest's wallet refused its refund. They can still withdraw it" : `${refusedLeft} guests' wallets refused their refunds. They can still withdraw them`} on the guest page.`;
   const turnedAwayOwed = data.turnedAwayOwed.length;
+  const heldNote = () => {
+    const parts = [
+      ...(turnedAwayOwed > 0
+        ? [
+            `${assetText(data.turnedAwayOwedTotal, info)} of ${turnedAwayOwed === 1 ? "a refund" : "refunds"} waiting to be withdrawn by ${turnedAwayOwed === 1 ? "a turned-away guest" : "turned-away guests"}`,
+          ]
+        : []),
+      ...(info.phase === 2 && data.refused.length > 0
+        ? [
+            `${assetText(data.refusedTotal, info)} of ${data.refused.length === 1 ? "a share an attendee's wallet refused" : "shares attendees' wallets refused"} (kept for them on the guest page)`,
+          ]
+        : []),
+    ];
+    return parts.length ? `Includes ${parts.join(", and ")}.` : undefined;
+  };
   const deposited = record.data
     ? [...record.data.wallets.values()].filter((w) => w.deposit).length
     : data.guests.length;
@@ -308,9 +323,13 @@ export function OverviewScreen({ court }: { court: string }) {
                           action: null,
                           done: true,
                         }
-                      : phase === "Payouts released"
+                      : phase === "Payouts released" && data.unpaid.length === 0 && data.refused.length > 0
                         ? {
-                            ...NEXT_STEP[phase],
+                            // every share was sent: only refused ones wait, for their guests to claim
+                            title:
+                              data.refused.length === 1
+                                ? "Waiting for an attendee to claim"
+                                : `Waiting for ${data.refused.length} attendees to claim`,
                             detail: unpaidLede(
                               data.unpaid,
                               info.attendeeCount,
@@ -321,13 +340,30 @@ export function OverviewScreen({ court }: { court: string }) {
                               splits,
                               cameRuled,
                             ),
+                            tab: null,
+                            action: null,
+                            done: true,
                           }
-                        : phase === "List not closed"
+                        : phase === "Payouts released"
                           ? {
                               ...NEXT_STEP[phase],
-                              detail: `${info.attendeeCount === 1 ? "1 guest is" : `${info.attendeeCount} guests are`} saved, but the list is not closed yet. Add anyone missing, then press “Confirm and close” on the Attendance tab by ${when(info.claimDeadline)}. Saving is not enough: if the list is not closed by then, every guest, including those you saved, can withdraw their full deposit, and no one gets a share. Closing starts the challenge window, which lasts ${spanText(info.challengePeriod)}.`,
+                              detail: unpaidLede(
+                                data.unpaid,
+                                info.attendeeCount,
+                                info.payoutShare,
+                                (u) => assetText(u, info),
+                                data.refused.length,
+                                info.openCases,
+                                splits,
+                                cameRuled,
+                              ),
                             }
-                          : NEXT_STEP[phase];
+                          : phase === "List not closed"
+                            ? {
+                                ...NEXT_STEP[phase],
+                                detail: `${info.attendeeCount === 1 ? "1 guest is" : `${info.attendeeCount} guests are`} saved, but the list is not closed yet. Add anyone missing, then press “Confirm and close” on the Attendance tab by ${when(info.claimDeadline)}. Saving is not enough: if the list is not closed by then, every guest, including those you saved, can withdraw their full deposit, and no one gets a share. Closing starts the challenge window, which lasts ${spanText(info.challengePeriod)}.`,
+                              }
+                            : NEXT_STEP[phase];
   const booking = phase === "Deposits open" || phase === "Live now";
   const guestLink = `${typeof window === "undefined" ? "" : window.location.origin}${paths.event.getHref(address)}`;
   const deadline =
@@ -474,15 +510,14 @@ export function OverviewScreen({ court }: { court: string }) {
           },
           { label: "Open challenges", value: <NumberPop value={String(open)} still /> },
           ...(lapsed > 0 ? [{ label: "To be added at release", value: String(lapsed) }] : []),
-          // after the release, what is still owed to attendees (shares are rounded down, so it may read "≈")
+          // what the contract still holds for guests: shares not yet taken plus refunds and payments still owed
+          // (shares are rounded down, so it may read "≈")
           {
             label: info.phase === 2 ? "Still to pay out" : "Deposits held",
             value: assetText(info.reservedPool, info),
-            // a turned-away guest's refused refund stays in the contract until they withdraw it
-            note:
-              turnedAwayOwed > 0 && info.phase !== 2
-                ? `Includes ${assetText(info.depositAmount * BigInt(turnedAwayOwed), info)} of ${turnedAwayOwed === 1 ? "a refund" : "refunds"} waiting to be withdrawn.`
-                : undefined,
+            // a turned-away guest's refused refund (and, after the release, a share a wallet refused) stays in the
+            // contract until it is withdrawn: every part of the figure is named
+            note: heldNote(),
           },
         ]}
       />
@@ -626,7 +661,7 @@ export function OverviewScreen({ court }: { court: string }) {
               undefined,
               {
                 NotOpen:
-                  "The event was already cancelled, or its attendance list was closed, perhaps from another tab or device. The page above is now up to date. Nothing was sent.",
+                  "The event was already cancelled, or its attendance list was closed, perhaps from another tab or device. Nothing was sent. The page above updates once that is confirmed.",
                 TooLate:
                   "The deadline to confirm who came has passed, so the event can no longer be cancelled. Nothing was sent.",
               },

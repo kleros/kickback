@@ -59,6 +59,11 @@ export const GALLERY_STATES = [
   "challenge-closing",
   "challenge-late",
   "refund-owed",
+  "refund-owed-dated",
+  "payout-refused",
+  "claim-refused",
+  "deposit-refused",
+  "queued",
 ] as const;
 
 export type GalleryState = (typeof GALLERY_STATES)[number];
@@ -319,6 +324,19 @@ export function galleryInput(state: GalleryState): DepositInput {
       return { ...b, wallet: { ...b.wallet, chainId: 42161, needsChain: true, chainFailed: true } };
     case "already":
       return { ...b, guest: guest(), history: { txHash: TX, at: NOW_MS / 1000 - 2 * 86_400 } };
+    case "queued":
+      // a Safe's deposit, waiting in its queue for co-signers
+      return {
+        ...b,
+        sent: {
+          data: "0xd0e30db0",
+          value: b.amount.toString(),
+          outcome: "pending",
+          hash: TX,
+          at: NOW_MS - 3 * 60 * SEC,
+          contractAccount: true,
+        },
+      };
     case "earlier":
       return {
         ...b,
@@ -403,6 +421,45 @@ export function galleryInput(state: GalleryState): DepositInput {
     case "refund-owed":
       // turned away, but the wallet refused the refund: it waits to be claimed
       return { ...b, guest: guest({ status: 2, claimable: b.amount }) };
+    case "refund-owed-dated":
+      return {
+        ...b,
+        guest: guest({ status: 2, claimable: b.amount, owed: b.amount }),
+        history: { txHash: TX, refusedTx: TX, refusedAt: NOW_MS / 1000 - 86_400 },
+      };
+    case "payout-refused":
+      // the payout was pushed to this wallet, which refused it: it waits here
+      return {
+        ...b,
+        phase: 2,
+        guest: guest({ attended: true, claimable: 3_999_999_999_999_999_999n, owed: 3_999_999_999_999_999_999n }),
+        history: { txHash: TX, refusedTx: TX, refusedAt: NOW_MS / 1000 - 86_400 },
+      };
+    case "claim-refused":
+      // the guest's own claim was refused by their wallet (TransferFailed)
+      return {
+        ...b,
+        phase: 2,
+        guest: guest({ attended: true, claimable: 12500000000000000n }),
+        moneySend: {
+          account: WALLET,
+          action: "claim",
+          status: "error",
+          errorKind: "refused",
+          errorName: "TransferFailed",
+        },
+      };
+    case "deposit-refused":
+      // a missed deadline: the refund someone sent was refused by this wallet
+      return {
+        ...b,
+        phase: 0,
+        eventEnd: b.chainNow! - 30 * 86_400,
+        eventStart: b.chainNow! - 30 * 86_400 - 3600,
+        claimDeadline: b.chainNow! - 86_400,
+        guest: guest({ status: 3, claimable: b.amount, owed: b.amount }),
+        history: { txHash: TX, refusedTx: TX, refusedAt: NOW_MS / 1000 - 86_400 },
+      };
     case "refunded":
       return {
         ...b,

@@ -48,6 +48,7 @@ export function AttendanceScreen() {
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [confirm, setConfirm] = useState<"close" | "save" | null>(null);
   const emptyId = useId();
+  const addId = useId();
   const data = event.overview.data;
   const booked = useMemo(() => data?.booked ?? [], [data]);
   // turned away before the event: a checked-in row for one says so, not "no deposit"
@@ -235,7 +236,7 @@ export function AttendanceScreen() {
               // a lost case's held share is split among the attendees: the share can still rise
               label:
                 risingCases(open, data.challenges) > 0
-                  ? "Each attendee gets so far"
+                  ? "Each attendee gets at least"
                   : allPaid
                     ? "Each attendee got"
                     : "Each attendee's share",
@@ -415,6 +416,22 @@ export function AttendanceScreen() {
   const challengeOf = new Map(data.challenges.map((c) => [c.wallet.toLowerCase(), c]));
   // nothing loaded and the list not closed: nobody has been called a no-show yet
   const undecided = !listed && !csv;
+  // after closing: guests who deposited and can still be added (not on the list, not with Kleros)
+  const addWho = first.length === 1 ? "This guest" : `These ${first.length} guests`;
+  const addable = booked.filter((w) => !already.has(w.toLowerCase()) && !inCase.has(w.toLowerCase())).length;
+  const addGate = gate(
+    listed && canAdd && addable > 0 && toAdd.length === 0
+      ? "Tick each guest who came but is not on the list, then press “Add to the list”."
+      : null,
+  );
+  // CSV rows of guests not checked in on Luma who are now on the list (or ticked): handled, not "not used"
+  const handled = (plan?.skipped ?? []).filter(
+    (s) =>
+      s.reason === "not-checked-in" &&
+      !!s.wallet &&
+      (already.has(s.wallet.toLowerCase()) || (!listed && isOn(s.wallet as Address))),
+  );
+  const unused = (plan?.skipped ?? []).filter((s) => !handled.includes(s));
   // the contract refuses an empty list: say what to do, and the way out when nobody came
   const emptyGate = gate(
     !listed && canAdd && total === 0
@@ -432,7 +449,9 @@ export function AttendanceScreen() {
               ? data.challenges.some((c) => c.state === 1 || c.state === 2)
                 ? `The time to add guests ended on ${when(info.challengeEndsAt)}. Guests who challenged can still be added, by a Kleros ruling or when payouts are released. See the Payout tab.`
                 : `The list is final: the time to add guests ended on ${when(info.challengeEndsAt)}. Release payouts on the Payout tab.`
-              : `The list is closed. Until ${when(info.challengeEndsAt)}, you can still add guests left off by mistake.`
+              : addable > 0
+                ? `The list is closed. Until ${when(info.challengeEndsAt)}, you can still add guests left off by mistake: tick them below, then press “Add to the list”.`
+                : `The list is closed: every guest who deposited is on it${inCase.size > 0 ? " or has a case with Kleros" : ""}. Payouts can be released on the Payout tab after ${when(info.challengeEndsAt)}.`
             : `Load the Luma export: everyone who checked in is ticked. Review the ticks, then confirm the list by ${when(info.claimDeadline)}. Once it is confirmed, guests cannot be removed, and guests left off have ${spanText(info.challengePeriod)} to challenge.${
                 info.attendeeCount > 0
                   ? ` You have saved ${info.attendeeCount} so far. Saving is not closing: if the list is not closed by ${when(info.claimDeadline)}, every guest, including those saved, can withdraw their full deposit.`
@@ -520,10 +539,12 @@ export function AttendanceScreen() {
         </p>
       )}
       {!listed && event.isOwner && <ErrorLine error={err} />}
-      {event.isOwner && plan && plan.skipped.length > 0 && (
+      {event.isOwner && plan && unused.length + handled.length > 0 && (
         <details className="og-skipped" open>
           <summary>
-            {`${plan.skipped.length} ${plan.skipped.length === 1 ? "row" : "rows"} not used`}
+            {unused.length > 0
+              ? `${unused.length} ${unused.length === 1 ? "row" : "rows"} not used`
+              : `${handled.length} ${handled.length === 1 ? "row was" : "rows were"} not checked in on Luma`}
             {listed && !windowOpen
               ? notCheckedIn > 0
                 ? ` · ${guests(notCheckedIn)} who deposited and did not check in ${notCheckedIn === 1 ? "is" : "are"} not on the list.`
@@ -534,7 +555,7 @@ export function AttendanceScreen() {
                   : ` · ${guests(unscanned)} who deposited and did not check in ${unscanned === 1 ? "is" : "are"} not ticked. Tick any you saw at the door, or they may challenge.`)}
           </summary>
           <ul>
-            {plan.skipped.map((s) => (
+            {unused.map((s) => (
               <li key={s.row}>
                 Spreadsheet row {s.row}
                 {s.name && (
@@ -550,14 +571,37 @@ export function AttendanceScreen() {
                     <span className="og-mono whitespace-nowrap">{shortHex(s.wallet)}</span>
                   </>
                 )}
-                {s.wallet && already.has(s.wallet.toLowerCase())
-                  ? " · now on the list"
-                  : s.wallet && !listed && isOn(s.wallet as Address)
-                    ? " · ticked"
-                    : ""}
               </li>
             ))}
           </ul>
+          {handled.length > 0 && (
+            <>
+              {unused.length > 0 && (
+                <p className="og-note" data-testid="skipped-handled">
+                  {`${handled.length} ${handled.length === 1 ? "row was" : "rows were"} not checked in on Luma, but ${
+                    handled.length === 1 ? "that guest is" : "those guests are"
+                  } ${handled.every((s) => already.has(s.wallet!.toLowerCase())) ? "now on the list" : "ticked or on the list"}:`}
+                </p>
+              )}
+              <ul>
+                {handled.map((s) => (
+                  <li key={s.row}>
+                    Spreadsheet row {s.row}
+                    {s.name && (
+                      <>
+                        {" · "}
+                        <bdi>{s.name}</bdi>
+                      </>
+                    )}{" "}
+                    · {SKIP_TEXT[s.reason]}
+                    {" · "}
+                    <span className="og-mono whitespace-nowrap">{shortHex(s.wallet!)}</span>
+                    {already.has(s.wallet!.toLowerCase()) ? " · now on the list" : " · ticked"}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </details>
       )}
       {event.isOwner &&
@@ -704,12 +748,16 @@ export function AttendanceScreen() {
             : `“Save for now” records these wallets on the blockchain: they cannot be removed later, but you can keep adding until ${when(info.claimDeadline)}, and the list counts only once you close it with “Confirm and close”. “Confirm and close” is final and starts the challenge window. Each is one transaction from your wallet.`}
         </p>
       )}
-      {!(listed && toAdd.length === 0) && (
+      {!(listed && toAdd.length === 0 && !(canAdd && addable > 0)) && (
         <GlassCard className="og-selbar og-thumb">
           <span className="og-note">{`${undecided ? `${total} ticked · ${noShows} not ticked` : `${total} came · ${noShows} ${noShows === 1 ? "no-show" : "no-shows"}`}${challenging > 0 ? ` · ${challenging} challenging` : ""}`}</span>
           <div className="og-actions">
             {listed ? (
-              <GradientButton isDisabled={!canAdd || !toAdd.length} onPress={() => setConfirm("save")}>
+              <GradientButton
+                isDisabled={!canAdd || !toAdd.length}
+                aria-describedby={addGate.enabled ? undefined : addId}
+                onPress={() => setConfirm("save")}
+              >
                 {batched
                   ? `Add ${first.length} of ${toAdd.length} first`
                   : toAdd.length
@@ -739,6 +787,7 @@ export function AttendanceScreen() {
           </div>
           {/* on its own full-width line under the buttons, so the bar grows to fit it */}
           {!listed && <Locked gate={emptyGate} id={emptyId} />}
+          {listed && <Locked gate={addGate} id={addId} />}
         </GlassCard>
       )}
       {confirm && canAdd && (
@@ -759,8 +808,27 @@ export function AttendanceScreen() {
               : batched
                 ? `The first ${first.length} of ${toAdd.length} guests will be ${listed ? "added" : "saved"}. Send the rest next${listed ? "." : ", then close the list."}`
                 : listed
-                  ? `These guests will be added to the attendance list. You can add more until ${when(info.challengeEndsAt)}.`
-                  : `These guests will be added to the attendance list. You can keep adding until you close the list. Close it by ${when(info.claimDeadline)}: if it is not closed by then, every guest can withdraw their full deposit and the saved list does not count.`
+                  ? `${addWho} will be added to the attendance list. You can add more until ${when(info.challengeEndsAt)}.`
+                  : `${addWho} will be added to the attendance list. You can keep adding until you close the list. Close it by ${when(info.claimDeadline)}: if it is not closed by then, every guest can withdraw their full deposit and the saved list does not count.`
+          }
+          extra={
+            !final && !batched && first.length > 0 ? (
+              <ul className="og-note" data-testid="confirm-guests">
+                {first.slice(0, 10).map((w) => (
+                  <li key={w}>
+                    {luma.nameOf(w) ? (
+                      <>
+                        <bdi>{luma.nameOf(w)}</bdi> ·{" "}
+                      </>
+                    ) : null}
+                    <span className="og-mono" title={w}>
+                      {shortHex(w)}
+                    </span>
+                  </li>
+                ))}
+                {first.length > 10 && <li>and {first.length - 10} more</li>}
+              </ul>
+            ) : undefined
           }
           words={final ? [TYPED_WORDS.close] : []}
           figures={[

@@ -1,4 +1,4 @@
-import { amountText, isAddressStrict, readEvent } from "@kickback/core";
+import { amountText, displayName, isAddressStrict, readEvent } from "@kickback/core";
 
 import { PROTOCOL } from "@/config/protocol";
 
@@ -16,7 +16,7 @@ export async function readEventCard(client: Parameters<typeof readEvent>[0], con
     if (!isAddressStrict(contract) || !protocol) return GENERIC_EVENT_CARD;
     const event = await readEvent(client, contract, protocol);
     return {
-      title: event.name,
+      title: displayName(event.name, `${event.contract.slice(0, 6)}…${event.contract.slice(-4)}`),
       // "Sun 29 Nov 2026": the contract names no time zone, so UTC keeps every server alike
       date: eventDateText(event.eventStart, null, "UTC").split(",")[0]!,
       deposit: `Refundable deposit ${amountText(event.depositAmount, event)}`,

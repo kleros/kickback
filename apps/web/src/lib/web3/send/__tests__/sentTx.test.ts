@@ -307,3 +307,36 @@ describe("reconcileSentTx", () => {
     ).resolves.toBeNull();
   });
 });
+
+describe("a Safe or smart account's send", () => {
+  const safe = (overrides: Partial<SentTx> = {}) =>
+    record({ txNonce: null, contractAccount: true, fromBlock: "5", at: NOW - 2 * 3_600_000, ...overrides });
+
+  it("is never dropped for being unknown to the network: it waits in the account's queue", async () => {
+    expect(classifySentTx(safe(), { receipt: null, nonceNow: null, txKnown: false }, NOW)).toBe("pending");
+    const store = createSentTxStore(memoryStorage());
+    store.save(safe());
+    const fake = { ...chain(), getLogs: vi.fn(async () => []) };
+    await expect(
+      reconcileSentTx(fake as unknown as Client, store, { chainId: 1, contract: EVENT, account: ALICE }, NOW),
+    ).resolves.toMatchObject({ outcome: "pending" });
+    expect(store.read(1, EVENT, ALICE)).not.toBeNull();
+  });
+
+  it("is mined once the Safe executes it, as the transaction that carried it", async () => {
+    const store = createSentTxStore(memoryStorage());
+    store.save(safe());
+    const fake = {
+      ...chain(),
+      getLogs: vi.fn(async () => [{ eventName: "ExecutionSuccess", args: { txHash: HASH }, transactionHash: NEWER }]),
+    };
+    const result = await reconcileSentTx(
+      fake as unknown as Client,
+      store,
+      { chainId: 1, contract: EVENT, account: ALICE },
+      NOW,
+    );
+    expect(result).toMatchObject({ outcome: "mined", record: { hash: NEWER } });
+    expect(store.read(1, EVENT, ALICE)?.hash).toBe(NEWER);
+  });
+});

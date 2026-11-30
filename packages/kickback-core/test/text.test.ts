@@ -3,7 +3,7 @@ import { presenceEventAbi } from "@kickback/contracts";
 import { encodeErrorResult } from "viem";
 
 import { errorText, revertName } from "../src/errorText";
-import { fmtEth, readableUnits } from "../src/text";
+import { cleanName, csvCell, displayName, fmtEth, readableUnits } from "../src/text";
 
 describe("readableUnits", () => {
   it("rounds to the nearest last digit, so a wei of dust does not change the digits", () => {
@@ -99,8 +99,7 @@ describe("LUMA_URL and lumaLinkProblem", () => {
 });
 
 describe("BadConfig in plain words", () => {
-  const bad = (field: string) =>
-    encodeErrorResult({ abi: presenceEventAbi, errorName: "BadConfig", args: [field] });
+  const bad = (field: string) => encodeErrorResult({ abi: presenceEventAbi, errorName: "BadConfig", args: [field] });
   it("never shows the contract's field name", () => {
     for (const f of ["eventEnd", "claimDeadline", "depositAmount", "challengePeriod", "matchPeriod", "policyURI"]) {
       expect(errorText({ data: bad(f) })).not.toContain(f);
@@ -112,5 +111,26 @@ describe("BadConfig in plain words", () => {
     );
     expect(errorText({ data: bad("claimDeadline") })).toBe("Choose 7 to 90 days to confirm who came.");
     expect(errorText({ data: bad("policyURI") })).toBe("One of the event's settings is not valid.");
+  });
+});
+
+describe("csvCell", () => {
+  it("guards every piece a semicolon-locale spreadsheet would start a formula with", () => {
+    expect(csvCell("Bob;=1+2;@x")).toBe(`"Bob;'=1+2;'@x"`);
+    expect(csvCell("x;=1")).toBe(`"x;'=1"`);
+    expect(csvCell("=1")).toBe("'=1");
+    expect(csvCell("a; b")).toBe(`"a; b"`);
+    expect(csvCell("plain")).toBe("plain");
+  });
+});
+
+describe("cleanName", () => {
+  it("removes direction overrides and zero-width characters, keeping emoji joiners", () => {
+    expect(cleanName("‮gnp.exe Ann Zo​e​​ Zed")).toBe("gnp.exe Ann Zoe Zed");
+    const family = "\u{1F468}‍\u{1F469}‍\u{1F467}";
+    expect(cleanName(`Ann ${family}`)).toBe(`Ann ${family}`);
+    expect(cleanName("Kleros​ Officialㅤ")).toBe("Kleros Official");
+    expect(displayName("ㅤㅤ", "0x1234…abcd")).toBe("0x1234…abcd");
+    expect(cleanName("Kleros Party ‮tnevE laiciffO")).toBe("Kleros Party tnevE laiciffO");
   });
 });

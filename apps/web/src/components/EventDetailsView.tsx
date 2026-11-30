@@ -45,8 +45,10 @@ function Venue({ where }: { where: string }) {
 }
 
 export function EventDetailsView({ details, description, coverUrl, links, preview, tint, ended }: EventDetailsProps) {
-  const registration = visibleLink(details.link);
-  const isLuma = !!registration && /^(?:www\.)?(?:lu\.ma|luma\.com)$/.test(registration.domain);
+  const shown = visibleLink(details.link);
+  // only a Luma page is ever linked (defence in depth: the caller passes the Luma link only)
+  const isLuma = !!shown && /^(?:www\.)?(?:lu\.ma|luma\.com)$/.test(shown.domain);
+  const registration = isLuma ? shown : null;
   const title = details.title ?? details.name;
   // a long description is cut at the last space before 240 characters, then shown whole on "Read more"
   const [more, setMore] = useState(false);
@@ -108,14 +110,13 @@ export function EventDetailsView({ details, description, coverUrl, links, previe
               target="_blank"
               rel="noopener noreferrer"
               className="ed-preview"
-              aria-label={`${preview?.title || (isLuma ? "Luma event page" : "Event page")} ${isLuma ? "(opens Luma in a new tab)" : "(opens in a new tab)"}`}
+              aria-label={`${preview?.title || "Luma event page"} (opens Luma in a new tab)`}
             >
               {preview?.image && <Image src={preview.image} alt="" width={960} height={540} unoptimized />}
               <span className="ed-preview-text">
                 <span className="ed-label">{preview?.siteName || (ended ? "Event" : "Registration")}</span>
                 <strong>
-                  {preview?.title || (isLuma ? "Luma event page" : "Event page")}{" "}
-                  <ExternalIcon size={14} aria-hidden="true" />
+                  {preview?.title || "Luma event page"} <ExternalIcon size={14} aria-hidden="true" />
                 </strong>
                 <span className="ed-domain">{registration.domain}</span>
               </span>

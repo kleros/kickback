@@ -19,6 +19,12 @@
   line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
+/* a refresh failed: the page keeps what it showed, with this note above the card */
+.ev-offline {
+  margin: -8px 0 12px;
+  font-size: 14px;
+  line-height: 20px;
+}
 
 .kb-ticket {
   --kb-edge: linear-gradient(
@@ -113,10 +119,6 @@
 .tk-slot.has-receipt-note {
   height: auto;
   min-height: 52px;
-}
-/* the note after the receipt is its own message, not a third receipt row */
-.tk-slot.has-receipt-note .tk-rcpt + p {
-  margin-top: 6px;
 }
 /* lines wrap only between words, and only on phones too narrow for them (under about 360px) */
 .tk-slot p {

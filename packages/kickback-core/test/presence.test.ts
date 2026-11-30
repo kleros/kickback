@@ -189,3 +189,15 @@ describe("errorText", () => {
     );
   });
 });
+
+describe("tokenSymbol", () => {
+  const TOKEN = "0x1111111111111111111111111111111111111111";
+  const ZERO = "0x0000000000000000000000000000000000000000";
+  test("a token that calls itself ETH never reads as real ETH", () => {
+    expect(core.tokenSymbol(TOKEN, "ETH")).toBe("ETH-token");
+    expect(core.tokenSymbol(TOKEN, " eth ")).toBe("eth-token");
+    expect(core.tokenSymbol(TOKEN, "")).toBe("token");
+    expect(core.tokenSymbol(TOKEN, "USDC")).toBe("USDC");
+    expect(core.tokenSymbol(ZERO, "ETH")).toBe("ETH");
+  });
+});

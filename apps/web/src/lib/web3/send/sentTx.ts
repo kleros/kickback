@@ -1,4 +1,4 @@
-import { isAddress, isAddressEqual, type Address, type Hash, type PublicClient } from "viem";
+import { isAddress, isAddressEqual, parseAbi, type Address, type Hash, type PublicClient } from "viem";
 
 /**
  * The last transaction this browser sent to a contract, saved as soon as the wallet gave its hash, so a reload
@@ -18,6 +18,13 @@ export interface SentTx {
    * count, which an RPC other than the wallet's reads without the wallet's queued transactions.
    */
   txNonce: number | null;
+  /**
+   * The account is a contract (a Safe or another smart account): the wallet's hash may be its own queue's id, never
+   * seen as a transaction on chain. Such a send is never called dropped or replaced for being unknown.
+   */
+  contractAccount?: boolean;
+  /** A contract account's send: the block number (decimal text) when it was sent, where its execution is looked for. */
+  fromBlock?: string;
 }
 
 /** Milliseconds between sending and `now`, either way round: `at` is the laptop clock, which can be set back. */
@@ -28,9 +35,12 @@ export type SentTxOutcome = "pending" | "mined" | "failed" | "replaced" | "dropp
 /** How long a transaction the network has never seen is still given to show up. */
 export const DROPPED_AFTER_MS = 30 * 60_000;
 
+/** Every sent-transaction record's storage key starts with this. */
+export const SENT_TX_PREFIX = "kickback:sent-tx:";
+
 /** One record per wallet: another account's send to the same event must not hide this one's pending deposit. */
 export const sentTxKey = (chainId: number, contract: Address, account: Address) =>
-  `kickback:sent-tx:${chainId}:${contract.toLowerCase()}:${account.toLowerCase()}`;
+  `${SENT_TX_PREFIX}${chainId}:${contract.toLowerCase()}:${account.toLowerCase()}`;
 
 type KeyValue = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -44,6 +54,8 @@ export interface SentTxStore {
 const isSentTx = (value: unknown): value is SentTx => {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Partial<SentTx>;
+  if (record.contractAccount !== undefined && typeof record.contractAccount !== "boolean") return false;
+  if (record.fromBlock !== undefined && !/^\d+$/.test(String(record.fromBlock))) return false;
   return (
     typeof record.hash === "string" &&
     /^0x[0-9a-fA-F]{64}$/.test(record.hash) &&
@@ -124,6 +136,8 @@ export interface SentTxReads {
  */
 export function classifySentTx(record: SentTx, reads: SentTxReads, now: number): SentTxOutcome {
   if (reads.receipt) return reads.receipt.status === "success" ? "mined" : "failed";
+  // a Safe's or smart account's send waits in its own queue (co-signers, a bundler): unknown is not dropped
+  if (record.contractAccount) return "pending";
   if (record.txNonce !== null && reads.nonceNow !== null && reads.nonceNow > record.txNonce) {
     return reads.txKnown === false ? "replaced" : "pending";
   }
@@ -131,7 +145,34 @@ export function classifySentTx(record: SentTx, reads: SentTxReads, now: number):
   return "pending";
 }
 
-type SentTxClient = Pick<PublicClient, "getTransactionReceipt" | "getTransactionCount" | "getTransaction">;
+type SentTxClient = Pick<PublicClient, "getTransactionReceipt" | "getTransactionCount" | "getTransaction"> &
+  Partial<Pick<PublicClient, "getLogs">>;
+
+/** A Safe's execution of a queued transaction: `txHash` is the Safe transaction hash its wallet app returned. */
+const SAFE_EXECUTION = parseAbi([
+  "event ExecutionSuccess(bytes32 txHash, uint256 payment)",
+  "event ExecutionFailure(bytes32 txHash, uint256 payment)",
+]);
+
+/**
+ * A contract account's queued send, found executed on chain: the Safe's ExecutionSuccess or ExecutionFailure log for
+ * the hash the wallet returned, and the transaction that carried it. Null when not executed yet (or not a Safe).
+ */
+async function findSafeExecution(
+  client: SentTxClient,
+  record: SentTx,
+): Promise<{ hash: Hash; success: boolean } | null> {
+  if (!client.getLogs || record.fromBlock === undefined) return null;
+  const logs = await client.getLogs({
+    address: record.account,
+    events: SAFE_EXECUTION,
+    fromBlock: BigInt(record.fromBlock),
+    toBlock: "latest",
+  });
+  const hit = logs.find((log) => log.args.txHash?.toLowerCase() === record.hash.toLowerCase());
+  if (!hit?.transactionHash) return null;
+  return { hash: hit.transactionHash, success: hit.eventName === "ExecutionSuccess" };
+}
 
 const orNull = <T>(read: Promise<T>): Promise<T | null> =>
   read.catch((error: unknown) => {
@@ -191,8 +232,22 @@ export async function reconcileSentTx(
 ): Promise<{ record: SentTx; outcome: SentTxOutcome } | null> {
   const record = store.read(where.chainId, where.contract, where.account);
   if (!record) return null;
+  // a Safe executed the queued send: from here on the record is the transaction that carried it
+  if (record.contractAccount) {
+    const executed = await findSafeExecution(client, record).catch(() => null);
+    if (executed) {
+      const carried = { ...record, hash: executed.hash, contractAccount: false };
+      if (executed.success) {
+        store.save(carried);
+        return { record: carried, outcome: "mined" };
+      }
+      store.forget(record.chainId, record.contract, record.account, record.hash);
+      return { record: carried, outcome: "failed" };
+    }
+  }
   const outcome = await checkSentTx(client, record, now);
-  if (outcome === "pending" && record.txNonce === null) await learnTxNonce(client, store, record);
+  if (outcome === "pending" && record.txNonce === null && !record.contractAccount)
+    await learnTxNonce(client, store, record);
   if (outcome === "failed" || outcome === "replaced" || outcome === "dropped") {
     store.forget(record.chainId, record.contract, record.account, record.hash);
   }

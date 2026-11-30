@@ -50,7 +50,23 @@ export interface SendWallet {
   sendTransaction(request: PinnedTxRequest): Promise<Hash>;
 }
 
-export type SendClient = Pick<PublicClient, "call" | "estimateGas" | "getTransaction" | "waitForTransactionReceipt">;
+export type SendClient = Pick<PublicClient, "call" | "estimateGas" | "getTransaction" | "waitForTransactionReceipt"> &
+  Partial<Pick<PublicClient, "getCode" | "getBlockNumber">>;
+
+/**
+ * Whether `account` is a contract (a Safe or another smart account), and the block to look for its execution from.
+ * An EIP-7702 delegation (0xef0100…) is still an ordinary account: its transactions have their own hash.
+ */
+async function contractAccountOf(client: SendClient, account: Address) {
+  try {
+    const code = await client.getCode?.({ address: account });
+    if (!code || code === "0x" || code.toLowerCase().startsWith("0xef0100")) return undefined;
+    const block = await client.getBlockNumber?.().catch(() => undefined);
+    return { fromBlock: block === undefined ? undefined : block.toString() };
+  } catch {
+    return undefined;
+  }
+}
 
 export interface SendDeps {
   client: SendClient;
@@ -251,6 +267,9 @@ async function sendLocked(
     );
   }
 
+  // a Safe or smart account: its hash may only name the transaction in its own queue (read before the prompt)
+  const smart = sent ? await contractAccountOf(client, account) : undefined;
+
   if (deps.devWalletOnly && !wallet.isDevWallet()) {
     throw new SendError("wrong-chain", "This app runs on a local copy of Ethereum: send with the dev wallet only.");
   }
@@ -280,9 +299,11 @@ async function sendLocked(
       txNonce: null,
       data,
       value: tx.value.toString(),
+      ...(smart ? { contractAccount: true, ...(smart.fromBlock ? { fromBlock: smart.fromBlock } : {}) } : {}),
     };
     sent.save(record);
-    void learnTxNonceUntil(client, sent, record, deps.nonceRetryMs ?? DEFAULT_NONCE_RETRY_MS, waiting.signal);
+    if (!smart)
+      void learnTxNonceUntil(client, sent, record, deps.nonceRetryMs ?? DEFAULT_NONCE_RETRY_MS, waiting.signal);
   }
 
   let receipt: TransactionReceipt;

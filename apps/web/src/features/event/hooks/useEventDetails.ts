@@ -19,7 +19,8 @@ export function eventDetails(event: KickbackEvent): EventDetailsData {
     when: eventDateText(event.eventStart, event.clock),
     where: null,
     hosts: [],
-    link: event.url || event.lumaUrl || null,
+    // Luma is the only registration place: a link stored straight on the factory to any other site never shows
+    link: event.lumaUrl ?? null,
   };
 }
 

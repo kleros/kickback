@@ -21,6 +21,19 @@ describe("matchLuma", () => {
     ]);
   });
 
+  it("removes direction overrides and zero-width spaces from names, keeping emoji joiners", () => {
+    const family = "\u{1F468}\u200d\u{1F469}\u200d\u{1F467}";
+    const csv = [
+      "name,email,ticket_name,approval_status,eth_address",
+      `\u202eAnn Zo\u200be ${family},a@x.io,Deposited,approved,${A}`,
+    ].join("\n");
+    const [row] = matchLuma(csv, [A]);
+    expect(row!.name).toBe(`Ann Zoe ${family}`);
+    // a name of invisible characters only falls back to the row label
+    const blank = matchLuma(["name,email,eth_address", `\u200b\u200b,b@x.io,${B}`].join("\n"), []);
+    expect(blank[0]!.name).toBe("Row 2");
+  });
+
   it("tells a turned-away or refunded wallet apart from one that never deposited", () => {
     const C = "0x00000000000000000000000000000000000000cC";
     const csv = [

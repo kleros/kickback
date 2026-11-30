@@ -1,4 +1,4 @@
-import { detectColumns, lumaDecision, normAddress, parseCsv, type LumaDecision } from "@kickback/core";
+import { cleanName, detectColumns, lumaDecision, normAddress, parseCsv, type LumaDecision } from "@kickback/core";
 
 export interface LumaMatchRow {
   name: string;
@@ -40,9 +40,10 @@ export function matchLuma(
     // only the column Luma verified: an address typed in a free-text answer proves nothing
     const wallet = walletCol ? normAddress(r[walletCol]) || null : null;
     return {
-      name: (cols.name && r[cols.name]) || `Row ${i + 2}`,
-      email: (cols.email && r[cols.email]) || "",
-      ticket: (cols.ticket && r[cols.ticket]) || "",
+      // direction overrides and zero-width characters removed: a name shows as typed, and searching finds it
+      name: cleanName(cols.name && r[cols.name]) || `Row ${i + 2}`,
+      email: cleanName(cols.email && r[cols.email]),
+      ticket: cleanName(cols.ticket && r[cols.ticket]),
       wallet,
       luma: lumaDecision(cols.approval && r[cols.approval]),
       match: !wallet

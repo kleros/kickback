@@ -15,7 +15,7 @@ import { STALE_TIME } from "@/lib/query";
 import { useChainTime } from "@/lib/web3/chain-time";
 import { isRejected, isUnknownChain } from "@/lib/web3/chainErrors";
 import { connectWallet, hasInjectedWallet, installedWallets } from "@/lib/web3/connect";
-import { SendError, useSentTx, useSendBusy, useSendHolder } from "@/lib/web3/send";
+import { SendError, sentTxStore, useSentTx, useSendBusy, useSendHolder } from "@/lib/web3/send";
 import { wagmiConfig } from "@/lib/web3/wagmi";
 
 import { DEFAULT_CHAIN, DEFAULT_CHAIN_ID } from "@/config/chains";
@@ -113,6 +113,10 @@ export interface DepositController {
   /** Chain time has passed the event's end. False while chain time is loading. */
   ended: boolean;
   recheck: () => void;
+  /** Sends the card's claim or withdrawal to another address (this wallet refuses the payment). */
+  sendTo: (action: "claim" | "withdraw", to: Address) => void;
+  /** Forgets this wallet's recorded send to the event (a smart account's queued action it rejected). */
+  forget: () => void;
   wallet?: Address;
 }
 
@@ -154,7 +158,11 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
   const token = isEth(event.token) ? undefined : event.token;
   const created = useCreatedBlock(event.contract, from === undefined ? undefined : Number(from));
   // a failed created-block scan still lets the deposit logs load, from the factory's deploy
-  const deposits = useEventDeposits(event.contract, created.data ?? (created.isError ? FROM_BLOCK : undefined));
+  const deposits = useEventDeposits(
+    event.contract,
+    created.data ?? (created.isError ? FROM_BLOCK : undefined),
+    token !== undefined,
+  );
   const mine = address ? deposits.data?.byWallet.get(address.toLowerCase()) : undefined;
   const depositedAt = useBlockTime(mine?.block);
   const money = useGuestMoney(event.contract, token, event.depositAmount, event.challengeDeposit);
@@ -163,6 +171,7 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
   const holder = useSendHolder(address);
   const phase = event.phase;
   const refundedAt = useBlockTime(mine?.refundedBlock);
+  const refusedAt = useBlockTime(mine?.refused?.block);
   const balance = useBalance({
     address,
     chainId: DEFAULT_CHAIN_ID,
@@ -238,6 +247,8 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
             challengeTx: mine.challengeTx,
             at: depositedAt.data,
             refundedAt: mine.refundedBlock === undefined ? undefined : refundedAt.data,
+            refusedTx: mine.refused?.tx,
+            refusedAt: mine.refused === undefined ? undefined : refusedAt.data,
           }
         : {}
       : deposits.isError
@@ -336,6 +347,13 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
     release: money.release,
     execute: money.execute,
     settle: money.settle,
+    sendTo: money.sendTo,
+    forget: () => {
+      const record = sentTx.data?.record;
+      if (!record) return;
+      sentTxStore.forget(record.chainId, record.contract, record.account, record.hash);
+      void sentTx.refetch();
+    },
     now,
     connect: () => {
       // a session being restored is already connecting: a second connect() would race it

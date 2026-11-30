@@ -127,12 +127,12 @@ export function unpaidLede(
         : ` Shares are held for ${came} guests Kleros ruled came until their cases are settled; then each goes to that guest.`;
   if (n === 0)
     return refused > 0
-      ? `Each attendee's share is ${fmt(share)}${soFar}. Every share has been sent; ${refused === 1 ? "one could" : `${refused} could`} not be delivered and can be claimed on the guest page.${rising > 0 ? ` Also, ${held}.` : ""}${cameText}`
+      ? `Each attendee's share is ${fmt(share)}${soFar}. ${refused === 1 ? "Every other share has been sent. One could not be delivered because that wallet refuses the payment; it is kept for that guest, who can send it to another address on the guest page." : `Every other share has been sent. ${refused} could not be delivered because those wallets refuse the payment; they are kept for those guests, who can send them to another address on the guest page.`}${rising > 0 ? ` Also, ${held}.` : ""}${cameText}`
       : rising > 0
         ? `Each attendee's share is ${fmt(share)} so far. Every attendee has been paid so far; ${held}.${cameText}`
         : `Each attendee's share is ${fmt(share)}. Every attendee has been paid.${cameText}`;
   const partly = unpaid.filter((u) => u.partlyPaid);
-  const send = `They can claim it on the guest page, or you can send what each is owed now (you pay the network fee). The Guests tab shows each payment.`;
+  const send = `They can claim it on the guest page, or you can send what each is owed now (you pay the network fee). A wallet that refuses the payment keeps it on the guest page, where the guest can send it to another address. The Guests tab shows each payment.`;
   if (partly.length > 0) {
     const amounts = new Set(unpaid.map((u) => u.owed.toString()));
     const head = `${n} of ${attendeesText(total)} still ${n === 1 ? "has" : "have"} money to claim`;

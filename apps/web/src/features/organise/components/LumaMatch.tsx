@@ -241,12 +241,12 @@ export function LumaMatch({
                     {declineMails.length > 0 && (
                       <CopyTextButton
                         value={declineMails.join(", ")}
-                      >{`Copy ${count(declineMails.length)} with no deposit`}</CopyTextButton>
+                      >{`Copy ${declineMails.length} pending ${declineMails.length === 1 ? "email" : "emails"} with no deposit`}</CopyTextButton>
                     )}
                     {wrongMails.length > 0 && (
                       <CopyTextButton
                         value={wrongMails.join(", ")}
-                      >{`Copy ${count(wrongMails.length)} to decline`}</CopyTextButton>
+                      >{`Copy ${count(wrongMails.length)} that must be declined`}</CopyTextButton>
                     )}
                   </div>
                   <p className="og-note">On Luma, search each email under Guests.</p>
@@ -265,7 +265,7 @@ export function LumaMatch({
               <div key={`${r.wallet ?? "none"}-${i}`} className="og-row" data-testid="luma-row" data-match={r.match}>
                 <div className="og-row-main">
                   <span className="og-cell-lname" title={r.email}>
-                    {r.name}
+                    <bdi>{r.name}</bdi>
                   </span>
                   <span
                     className="og-mono og-cell-hide og-cell-lwallet"

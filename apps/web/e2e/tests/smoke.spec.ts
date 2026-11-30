@@ -12,7 +12,7 @@ test("the landing loads, links to create, and a mock account connects", async ({
   await expect(page.getByRole("heading", { level: 1, name: /Turn sign-ups into guests/ })).toBeVisible();
   await expect(page.getByTestId("home-create")).toHaveAttribute("href", "/organise/new");
   // no public events: a visitor without a wallet sees none
-  await expect(page.getByText(/No featured events yet/)).toBeVisible();
+  await expect(page.getByText(/Connect the wallet you created your events with/)).toBeVisible();
   await expect(page.getByTestId("home-event")).toHaveCount(0);
 
   // alice deployed the suite's event, so it shows as her own record once she connects
