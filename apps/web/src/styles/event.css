@@ -1025,8 +1025,4 @@
     justify-content: center;
     padding: 28px;
   }
-  .ev-main .ed-description,
-  .ev-main .ed-content > p {
-    max-width: 68ch;
-  }
 }

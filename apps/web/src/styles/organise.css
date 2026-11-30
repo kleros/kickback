@@ -5,7 +5,7 @@
   flex-direction: column;
   gap: 24px;
   width: 100%;
-  /* the page container's full width: tables and cards use it, prose keeps its own measure (68ch, below) */
+  /* the page container's full width: tables, cards and text all use it */
   max-width: none;
   margin-inline: auto;
 }
@@ -189,13 +189,6 @@
   color: var(--kb-text-2);
   font-size: 15px;
   line-height: 22px;
-}
-/* keep organiser prose readable on wide screens; tables and figure rows stay full width */
-.og-page .og-lede,
-.og-page .og-note,
-.og-card p,
-.og-step > span:last-child {
-  max-width: 68ch;
 }
 .og-note {
   color: var(--kb-text-3);
