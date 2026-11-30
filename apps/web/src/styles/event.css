@@ -645,8 +645,12 @@
 }
 
 .ed-section {
-  margin-top: 24px;
-  padding: 0;
+  margin-top: 48px;
+  padding: 40px 0 0;
+  border-top: 1px solid var(--kb-hair);
+  /* below the deposit card: drawn only once it comes near, so the card is never kept waiting */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 900px;
 }
 .ed-content {
   display: flex;
@@ -661,8 +665,9 @@
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 1 / 1;
   object-fit: cover;
+  background: color-mix(in oklab, var(--ed-tint, var(--kb-blue)) 12%, transparent);
 }
 .ed-poster-text {
   padding: 24px;
@@ -684,8 +689,38 @@
   overflow-wrap: anywhere;
   line-height: 1.65;
 }
+.ed-description.is-rich {
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ed-description.is-rich p,
+.ed-description.is-rich li {
+  white-space: pre-line;
+}
+.ed-description h3 {
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1.35;
+}
+.ed-description ul,
+.ed-description ol {
+  list-style: disc;
+  padding-left: 1.25em;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ed-description ol {
+  list-style: decimal;
+}
+.ed-description a {
+  overflow-wrap: anywhere;
+}
 .ed-more {
   margin-top: 8px;
+  align-self: flex-start;
 }
 .ed-hosts,
 .ed-links {
@@ -708,6 +743,18 @@
 }
 .ed-hosts .ed-label {
   width: 100%;
+}
+.ed-hosts .kb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ed-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
 }
 .ed-preview {
   display: flex;
@@ -756,6 +803,17 @@
   height: 280px;
   border: 0;
   border-radius: var(--kb-r-row);
+}
+.ed-maps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+}
+@media (max-width: 399px) {
+  .ed-venue iframe {
+    height: 220px;
+  }
 }
 .ed-links a {
   display: inline-flex;

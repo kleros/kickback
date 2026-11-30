@@ -30,3 +30,13 @@ export function zonedDateText(unix: number, timeZone?: string): string {
     .replace(/^(\w+),? /, "$1 ")
     .replace(/ at /, ", ");
 }
+
+/**
+ * Two date texts ("Wed 4 Nov 2026, 18:00 GMT+5:30") as one range: "Wed 4 Nov 2026, 18:00 – 22:00 GMT+5:30" on
+ * the same day (the zone once, after the end time), or both whole when it runs past midnight.
+ */
+export function joinDateRange(a: string, b: string): string {
+  const day = (t: string) => t.split(",")[0];
+  const time = (t: string) => t.split(", ")[1] ?? t;
+  return day(a) === day(b) ? `${a.replace(/ \S+$/, "")} – ${time(b)}` : `${a} – ${b}`;
+}

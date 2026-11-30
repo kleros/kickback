@@ -38,3 +38,25 @@ it("serves images with restrictive headers on successes and failures", async () 
     expect(res.status).toBe(url.startsWith("https") ? 200 : 400);
   }
 });
+it("proxies Luma's pictures from images.lumacdn.com with long caching, and no other host", async () => {
+  vi.spyOn(previewTransport, "resolve").mockResolvedValue([{ address: "1.1.1.1", family: 4 }]);
+  vi.spyOn(previewTransport, "fetch").mockImplementation(
+    async () =>
+      new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), { headers: { "content-type": "image/png" } }),
+  );
+  const get = (url: string) =>
+    getImage(new Request(`https://app.test/api/preview/image?url=${encodeURIComponent(url)}`));
+  const cover = await get("https://images.lumacdn.com/uploads/ma/cover.png");
+  expect(cover.status).toBe(200);
+  expect(cover.headers.get("Cache-Control")).toBe("public, max-age=86400, s-maxage=604800, immutable");
+  expect(cover.headers.get("Content-Type")).toBe("image/png");
+  expect((await get("https://luma.com/a.png")).headers.get("Cache-Control")).toBe("public, max-age=3600");
+  for (const url of [
+    "https://lumacdn.com/a.png",
+    "https://images.lumacdn.com.evil.com/a.png",
+    "https://evil.com/a.png",
+  ])
+    expect((await get(url)).status).toBe(400);
+  // never a page from the image host
+  expect((await GET(new Request("https://app.test/api/preview?url=https://images.lumacdn.com/a"))).status).toBe(400);
+});

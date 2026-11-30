@@ -12,7 +12,10 @@ export const PREVIEW_HOSTS = [
   { host: "eventbrite.com", subdomains: true },
   { host: "meetup.com", subdomains: false },
 ] as const;
-export function previewUrl(raw: string): URL {
+/** Image hosts: pictures only (a Luma cover or host photo), never pages. */
+export const IMAGE_HOSTS = [{ host: "images.lumacdn.com", subdomains: false }] as const;
+type HostRule = { readonly host: string; readonly subdomains: boolean };
+function checkedUrl(raw: string, hosts: readonly HostRule[]): URL {
   if (raw.length > 2048 || !/^https:\/\/[a-z0-9.-]+(?:[/?#]|$)/i.test(raw) || /\s|\\/.test(raw))
     throw new Error("Invalid preview URL.");
   const url = new URL(raw);
@@ -22,19 +25,24 @@ export function previewUrl(raw: string): URL {
     url.password ||
     url.port ||
     url.hostname.split(".").some((label) => label.startsWith("xn--")) ||
-    !PREVIEW_HOSTS.some(
-      (rule) => url.hostname === rule.host || (rule.subdomains && url.hostname.endsWith(`.${rule.host}`)),
-    )
+    !hosts.some((rule) => url.hostname === rule.host || (rule.subdomains && url.hostname.endsWith(`.${rule.host}`)))
   )
     throw new Error("Preview host is not allowed.");
   url.hash = "";
   return url;
 }
-function resolvePreviewUrl(reference: string, base: URL): URL {
-  if (/^[a-z][a-z0-9+.-]*:/i.test(reference)) return previewUrl(reference);
-  if (reference.startsWith("//")) return previewUrl(`https:${reference}`);
+export function previewUrl(raw: string): URL {
+  return checkedUrl(raw, PREVIEW_HOSTS);
+}
+/** A picture to proxy: from a preview page's host or an image host (images.lumacdn.com). */
+export function previewImageUrl(raw: string): URL {
+  return checkedUrl(raw, [...PREVIEW_HOSTS, ...IMAGE_HOSTS]);
+}
+function resolveUrl(reference: string, base: URL, validate: (raw: string) => URL = previewUrl): URL {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(reference)) return validate(reference);
+  if (reference.startsWith("//")) return validate(`https:${reference}`);
   if (/\s|\\/.test(reference)) throw new Error("Invalid preview URL.");
-  return previewUrl(new URL(reference, base).href);
+  return validate(new URL(reference, base).href);
 }
 export function isPublicAddress(address: string): boolean {
   const family = isIP(address);
@@ -75,11 +83,12 @@ export interface PreviewAddress {
 }
 export interface PreviewTransport {
   resolve(host: string): Promise<PreviewAddress[]>;
-  fetch(url: URL, address: PreviewAddress, signal: AbortSignal): Promise<Response>;
+  /** `accept` replaces the default Accept header (HTML and images). */
+  fetch(url: URL, address: PreviewAddress, signal: AbortSignal, accept?: string): Promise<Response>;
 }
 export const previewTransport: PreviewTransport = {
   resolve: (host) => lookup(host, { all: true, verbatim: true }),
-  fetch: (url, address, signal) =>
+  fetch: (url, address, signal, accept) =>
     new Promise((resolve, reject) => {
       const req = request(
         url,
@@ -89,7 +98,10 @@ export const previewTransport: PreviewTransport = {
           rejectUnauthorized: true,
           family: address.family,
           maxHeaderSize: 16 * 1024,
-          headers: { Accept: "text/html,image/png,image/jpeg,image/webp,image/gif", "Accept-Encoding": "identity" },
+          headers: {
+            Accept: accept ?? "text/html,image/png,image/jpeg,image/webp,image/gif",
+            "Accept-Encoding": "identity",
+          },
           // TLS SNI and certificate verification retain the URL host; DNS cannot change the checked destination.
           lookup: (_hostname, _options, callback) => callback(null, address.address, address.family),
         },
@@ -108,11 +120,22 @@ export const previewTransport: PreviewTransport = {
       req.end();
     }),
 };
+export interface FetchOptions {
+  /** Checks the first URL and every redirect (default: the preview page hosts). */
+  validate?: (raw: string) => URL;
+  /** The Accept header (default: HTML and images). */
+  accept?: string;
+  /** One deadline for DNS, every request and the body (default 3000 ms). */
+  timeoutMs?: number;
+  /** Redirects followed, each checked again (default 2). */
+  maxRedirects?: number;
+}
 export async function fetchPreviewResource(
   raw: string,
   max: number,
   mimeTypes: readonly string[],
   transport = previewTransport,
+  { validate = previewUrl, accept, timeoutMs = 3000, maxRedirects = 2 }: FetchOptions = {},
 ) {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -120,23 +143,25 @@ export async function fetchPreviewResource(
     timer = setTimeout(() => {
       controller.abort();
       reject(new Error("Preview timed out."));
-    }, 3000);
+    }, timeoutMs);
   });
   const run = async () => {
-    let url = previewUrl(raw);
+    let url = validate(raw);
     for (let redirects = 0; ; redirects++) {
       const addresses = await transport.resolve(url.hostname);
       controller.signal.throwIfAborted();
       if (!addresses.length || addresses.some((a) => !isPublicAddress(a.address) || isIP(a.address) !== a.family))
         throw new Error("Preview resolved to a forbidden address.");
-      const response = await transport.fetch(url, addresses[0]!, controller.signal);
+      const response = accept
+        ? await transport.fetch(url, addresses[0]!, controller.signal, accept)
+        : await transport.fetch(url, addresses[0]!, controller.signal);
       controller.signal.throwIfAborted();
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         await response.body?.cancel();
-        if (redirects >= 2) throw new Error("Too many preview redirects.");
+        if (redirects >= maxRedirects) throw new Error("Too many preview redirects.");
         const location = response.headers.get("location");
         if (!location) throw new Error("Missing redirect URL.");
-        url = resolvePreviewUrl(location, url);
+        url = resolveUrl(location, url, validate);
         continue;
       }
       const mime = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
@@ -167,7 +192,7 @@ function decodeEntities(text: string): string {
     return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : "";
   });
 }
-const cleanText = (text: string, max: number) =>
+export const cleanText = (text: string, max: number) =>
   decodeEntities(text)
     .replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu, " ")
     .replace(/\s+/g, " ")
@@ -247,19 +272,21 @@ export async function linkPreview(raw: string, transport = previewTransport) {
   let image: string | null = null;
   if (parsed.image) {
     try {
-      image = `/api/preview/image?url=${encodeURIComponent(resolvePreviewUrl(parsed.image, url).href)}`;
+      image = `/api/preview/image?url=${encodeURIComponent(resolveUrl(parsed.image, url, previewImageUrl).href)}`;
     } catch {
       /* Images outside the preview allowlist are omitted. */
     }
   }
   return { ...parsed, image, host: url.hostname };
 }
+/** A picture through the proxy: a preview page's own image, or a Luma cover or host photo (at most 1.5 MB). */
 export async function previewImage(raw: string, transport = previewTransport) {
   const result = await fetchPreviewResource(
     raw,
-    1024 * 1024,
+    1.5 * 1024 * 1024,
     ["image/png", "image/jpeg", "image/webp", "image/gif"],
     transport,
+    { validate: previewImageUrl },
   );
   if (imageMime(result.bytes) !== result.mime) throw new Error("Image bytes do not match their content type.");
   return result;

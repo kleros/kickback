@@ -42,7 +42,7 @@ async function shot(page: Page, name: string) {
   if (size) await page.setViewportSize(size);
 }
 
-test("organiser creates, guests book, Luma check-ins pick who came, a challenge, payouts", async ({
+test("organiser creates, guests deposit, Luma check-ins pick who came, a challenge, payouts", async ({
   page,
   wallet,
   time,

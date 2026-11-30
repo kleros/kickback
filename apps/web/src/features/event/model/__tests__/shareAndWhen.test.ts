@@ -2,7 +2,7 @@ import { parseEther } from "viem";
 import { describe, expect, it } from "vitest";
 
 import { heldLabel, shareExample } from "../share";
-import { dayText, deadlineText, eventDateText, sameClock, visitorText } from "../when";
+import { dayText, deadlineText, eventDateText, rangeText, sameClock, visitorText } from "../when";
 
 const IST = { offset: 330, zone: "IST" };
 // Wed 4 Nov 2026, 18:00 IST
@@ -127,6 +127,11 @@ describe("dates on the event's clock", () => {
 
   it("falls back to the visitor's zone without an event clock", () => {
     expect(eventDateText(START, null, "UTC")).toMatch(/^Wed 4 Nov 2026, 12:30 (UTC|GMT)$/);
+  });
+
+  it("prints a same-day range in a named zone once, as the guest page does", () => {
+    const start = Date.UTC(2026, 11, 4, 16) / 1000; // 21:30 in Kolkata
+    expect(rangeText(start, start + 2 * 3600, null, "Asia/Kolkata")).toBe("Fri 4 Dec 2026, 21:30 – 23:30 GMT+5:30");
   });
 
   it("keeps the year on a deadline in another year", () => {

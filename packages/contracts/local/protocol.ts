@@ -231,11 +231,13 @@ export const jsonSafe = (s: string) => !/["\\\u0000-\u001f\u007f]/.test(s);
 
 /**
  * Characters that do not show but change a text: C1 controls, zero-width space, text-direction marks, overrides
- * and isolates, line and paragraph separators, word joiners and the BOM (kickback-core's DISGUISE_RE without C0,
+ * and isolates, line and paragraph separators, word joiners, the BOM, soft hyphens and Hangul fillers (which look
+ * blank: a name of only "ㅤㅤ" would read as no name) (kickback-core's DISGUISE_RE without C0,
  * which jsonSafe covers, and without ZWNJ/ZWJ, which emoji and Persian or Indic names need). They often come
  * along with copied text; the contract would store them, so a name could look the same as another or reorder.
  */
-export const HIDDEN_RE = /[\u0080-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+export const HIDDEN_RE =
+  /[\u0080-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0]/;
 
 export type EventForm = {
   name: string;

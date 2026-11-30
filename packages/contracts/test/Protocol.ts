@@ -81,6 +81,8 @@ describe("protocol helpers", function () {
     assert.throws(() => eventConfig({ ...ok, name: "Party\u200b" }, t), /invisible or text-direction/);
     assert.throws(() => eventConfig({ ...ok, name: "Party\u202e" }, t), /invisible or text-direction/);
     assert.throws(() => eventConfig({ ...ok, name: "Par\ufeffty" }, t), /invisible or text-direction/);
+    // Hangul fillers look blank: a name of only fillers reads as no name
+    assert.throws(() => eventConfig({ ...ok, name: "\u3164\u3164" }, t), /invisible or text-direction/);
     assert.equal(eventConfig({ ...ok, name: "Pride \u{1F3F3}\u{FE0F}\u200d\u{1F308}" }, t).name.length > 0, true);
     assert.throws(() => eventConfig({ ...ok, eventEnd: t + 5 }, t), /end after/);
     assert.throws(

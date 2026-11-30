@@ -33,11 +33,13 @@ import {
 } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
 
+import { EventDetailsView } from "@/components/EventDetailsView";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { ConnectWallet } from "@/components/wallet/ConnectWallet";
 
-import { isShowableTime, zonedDateText } from "@/utils/time";
+import { isShowableTime, joinDateRange, zonedDateText } from "@/utils/time";
 
+import { publicLuma, useLumaDetails } from "@/lib/useLumaDetails";
 import { useChainTime } from "@/lib/web3/chain-time";
 import { isSendBusy, sentTxStore, useSend, useSendHolder, useSentTx } from "@/lib/web3/send";
 import { useRestoringWallet } from "@/lib/web3/useRestoringWallet";
@@ -49,6 +51,7 @@ import { PROTOCOL } from "@/config/protocol";
 
 import { ErrorLine, Primary, TxLink } from "./parts";
 import { earlierCreate } from "../model/createEarlier";
+import { lumaFill } from "../model/lumaFill";
 import { gate } from "../model/shared";
 import { browserZone, eventZone, wallClockExists, zonedUnix, zoneLabel, zoneList } from "../model/zone";
 import { tx } from "../operations/tx";
@@ -103,9 +106,22 @@ function initialForm() {
     zone: "UTC",
     deadlineDays: "7",
     capacity: "",
+    // "1" once the organiser has set the dates or the zone: "Fill from Luma" leaves them as they are
+    datesTyped: "",
   };
 }
 type Form = ReturnType<typeof initialForm>;
+
+/** The Luma link the preview reads, waiting until typing pauses (400 ms), or null while it is not a Luma page. */
+function useTypedLuma(raw: string): string | null {
+  const [settled, setSettled] = useState(raw);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(raw), 400);
+    return () => clearTimeout(timer);
+  }, [raw]);
+  const url = normaliseLuma(withHttps(settled));
+  return LUMA_URL.test(url) ? url : null;
+}
 
 /** Name, decimals and symbol of an ERC-20, read when the organiser pastes its address. */
 function useToken(address: string) {
@@ -331,6 +347,33 @@ export function CreateScreen() {
     const value = e.currentTarget.value;
     setForm((f) => ({ ...f, [key]: value }));
   };
+  // the dates and zone, once set by the organiser, are theirs: "Fill from Luma" no longer changes them
+  const setDate = (key: "start" | "end" | "zone") => (e: { currentTarget: { value: string } }) => {
+    const value = e.currentTarget.value;
+    setForm((f) => ({ ...f, [key]: value, datesTyped: "1" }));
+  };
+  // the event's public details from Luma, for the guest page preview and "Fill from Luma"
+  const lumaLink = useTypedLuma(form.url);
+  const lumaQuery = useLumaDetails(lumaLink);
+  const luma = publicLuma(lumaQuery.data);
+  const fill = luma && mounted ? lumaFill(form, luma, zoneList(form.zone)) : null;
+  const [filled, setFilled] = useState<string | null>(null);
+  useEffect(() => setFilled(null), [lumaLink]);
+  const fillFromLuma = () => {
+    if (!fill) return;
+    // filled dates count as set: a second press never moves them again
+    setForm((f) => ({ ...f, ...fill, ...(fill.start ? { datesTyped: "1" } : {}) }));
+    const parts = [fill.name && "name", fill.start && "dates", fill.zone && "time zone"].filter(Boolean) as string[];
+    const what = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+    // dates Luma gave in a zone this browser does not know are in the form's zone: say which
+    const label = fill.start ? zoneLabel(form.zone, zonedUnix(fill.start, form.zone) || 0) : "";
+    const zoneText =
+      form.zone === "UTC" ? "UTC" : form.zone.startsWith("Etc/") ? label : `${form.zone.replace(/_/g, " ")}, ${label}`;
+    const zoneNote = fill.start && !fill.zone ? ` The dates are in your chosen time zone (${zoneText}).` : "";
+    setFilled(
+      `The ${what} came from Luma.${zoneNote} ${parts.length > 1 || fill.start ? "Check them" : "Check it"} before you create the event.`,
+    );
+  };
 
   const asset = form.asset === "ETH" ? { symbol: "ETH", decimals: 18 } : token.data ? token.data : null;
   // many phone keyboards type a decimal comma: "0,01"; a thousands separator ("1,000") is refused instead
@@ -550,253 +593,343 @@ export function CreateScreen() {
   };
 
   return (
-    <div className="og-page og-narrow" data-testid="create">
-      <div className="flex flex-col gap-2">
-        <h1 className="kb-h1">Create an event</h1>
-        <p className="og-lede">
-          Guests pay a refundable deposit to attend. After the event, you confirm who actually came, and the
-          no-shows&apos; deposits are shared among the guests who did. A guest you leave off by mistake can challenge,
-          and independent jurors on Kleros Court decide who is right.
-        </p>
-      </div>
-      {/* connect, or switch a wallet that is on another network; nothing once it is ready */}
-      {!restoring && (!address || chainId !== DEFAULT_CHAIN_ID) && (
-        <div className="og-actions">
-          <ConnectWallet text="Connect wallet" />
-        </div>
-      )}
-      <GlassCard as="section" className="og-card">
-        <div className="og-form" data-testid="create-form">
-          <Field label="Event name" full hint="Shown to guests, and to Kleros jurors if there is a dispute.">
-            <input
-              className="og-input"
-              value={form.name}
-              // a tab or another invisible character (pasted from a spreadsheet) becomes a space, as it is shown
-              onChange={(e) => {
-                const name = e.currentTarget.value.replace(CONTROL_CHARS, " ");
-                setForm((f) => ({ ...f, name }));
-              }}
-            />
-          </Field>
-          <Field label="Luma event page" full hint="Required. Guests register there; Kickback only holds the deposits.">
-            <input
-              className="og-input"
-              type="url"
-              value={form.url}
-              placeholder="https://luma.com/…"
-              onChange={set("url")}
-            />
-            {lumaNote && (
-              <span className="og-note" data-testid="luma-link-note">
-                {lumaNote} The link stored will be {normaliseLuma(typedUrl)}
-              </span>
-            )}
-          </Field>
-          <Field label="Deposit in">
-            <select className="og-input" value={form.asset} onChange={set("asset")}>
-              <option value="ETH">ETH</option>
-              <option value="token">A token (USDC, DAI…)</option>
-            </select>
-          </Field>
-          <Field label={`Deposit${asset ? ` (${asset.symbol})` : ""}`}>
-            <input className="og-input" inputMode="decimal" value={form.deposit} onChange={set("deposit")} />
-            {depositShown && (
-              <span className="og-note" data-testid="deposit-shown">
-                {depositShown}
-              </span>
-            )}
-          </Field>
-          {feeHint && <p className="og-note is-full -mt-2.5">{feeHint}</p>}
-          {form.asset === "token" && (
-            <Field
-              label="Token contract address"
-              full
-              hint={
-                token.data
-                  ? token.data.symbol.trim().toUpperCase() === "ETH"
-                    ? "This token calls itself ETH but is not ETH."
-                    : `${token.data.symbol}, ${token.data.decimals} decimal places`
-                  : token.isError
-                    ? "Not a token on this network."
-                    : tokenAddress && !isAddress(tokenAddress)
-                      ? fullAddress
-                        ? "This address has a typo in its capital letters."
-                        : "Incomplete address: 0x followed by 40 characters."
-                      : token.isFetching
-                        ? "Loading the token…"
-                        : "0x…"
-              }
-            >
-              <input className="og-input is-mono" value={form.token} spellCheck={false} onChange={set("token")} />
-            </Field>
+    <div className="og-page" data-testid="create">
+      <div className="og-create">
+        <div className="og-create-main">
+          <div className="flex flex-col gap-2">
+            <h1 className="kb-h1">Create an event</h1>
+            <p className="og-lede">
+              Guests pay a refundable deposit to attend. After the event, you confirm who actually came, and the
+              no-shows&apos; deposits are shared among the guests who did. A guest you leave off by mistake can
+              challenge, and independent jurors on Kleros Court decide who is right.
+            </p>
+          </div>
+          {/* connect, or switch a wallet that is on another network; nothing once it is ready */}
+          {!restoring && (!address || chainId !== DEFAULT_CHAIN_ID) && (
+            <div className="og-actions">
+              <ConnectWallet text="Connect wallet" />
+            </div>
           )}
-          {form.asset === "token" && (
-            <p className="og-note is-full -mt-2.5">
-              Tokens that keep a fee on each transfer, or that change balances on their own (rebasing), cannot take
-              deposits.
+          <GlassCard as="section" className="og-card">
+            <div className="og-form" data-testid="create-form">
+              <Field label="Event name" full hint="Shown to guests, and to Kleros jurors if there is a dispute.">
+                <input
+                  className="og-input"
+                  value={form.name}
+                  // a tab or another invisible character (pasted from a spreadsheet) becomes a space, as it is shown
+                  onChange={(e) => {
+                    const name = e.currentTarget.value.replace(CONTROL_CHARS, " ");
+                    setForm((f) => ({ ...f, name }));
+                  }}
+                />
+              </Field>
+              <Field
+                label="Luma event page"
+                full
+                hint="Required. Guests register there; Kickback only holds the deposits."
+              >
+                <input
+                  className="og-input"
+                  type="url"
+                  value={form.url}
+                  placeholder="https://luma.com/…"
+                  onChange={set("url")}
+                />
+                {lumaNote && (
+                  <span className="og-note" data-testid="luma-link-note">
+                    {lumaNote} The link stored will be {normaliseLuma(typedUrl)}
+                  </span>
+                )}
+              </Field>
+              {(fill || filled) && (
+                <div className="og-fill is-full" data-testid="luma-fill">
+                  {fill && (
+                    <Button className="kb-btn is-quiet og-fill-btn" onPress={fillFromLuma}>
+                      Fill from Luma
+                    </Button>
+                  )}
+                  {filled && (
+                    <span className="og-note" role="status">
+                      {filled}
+                    </span>
+                  )}
+                </div>
+              )}
+              <Field label="Deposit in">
+                <select className="og-input" value={form.asset} onChange={set("asset")}>
+                  <option value="ETH">ETH</option>
+                  <option value="token">A token (USDC, DAI…)</option>
+                </select>
+              </Field>
+              <Field label={`Deposit${asset ? ` (${asset.symbol})` : ""}`}>
+                <input className="og-input" inputMode="decimal" value={form.deposit} onChange={set("deposit")} />
+                {depositShown && (
+                  <span className="og-note" data-testid="deposit-shown">
+                    {depositShown}
+                  </span>
+                )}
+              </Field>
+              {feeHint && <p className="og-note is-full -mt-2.5">{feeHint}</p>}
+              {form.asset === "token" && (
+                <Field
+                  label="Token contract address"
+                  full
+                  hint={
+                    token.data
+                      ? token.data.symbol.trim().toUpperCase() === "ETH"
+                        ? "This token calls itself ETH but is not ETH."
+                        : `${token.data.symbol}, ${token.data.decimals} decimal places`
+                      : token.isError
+                        ? "Not a token on this network."
+                        : tokenAddress && !isAddress(tokenAddress)
+                          ? fullAddress
+                            ? "This address has a typo in its capital letters."
+                            : "Incomplete address: 0x followed by 40 characters."
+                          : token.isFetching
+                            ? "Loading the token…"
+                            : "0x…"
+                  }
+                >
+                  <input className="og-input is-mono" value={form.token} spellCheck={false} onChange={set("token")} />
+                </Field>
+              )}
+              {form.asset === "token" && (
+                <p className="og-note is-full -mt-2.5">
+                  Tokens that keep a fee on each transfer, or that change balances on their own (rebasing), cannot take
+                  deposits.
+                </p>
+              )}
+              <Field
+                label="Time zone of the event"
+                full
+                hint={`${zoneLabel(form.zone, zonedUnix(form.start, form.zone) || 0)}. Use the event's own time zone, as set on Luma. Your device is set to ${deviceZone.startsWith("Etc/") ? zoneLabel(deviceZone, Date.now() / 1000) : `${deviceZone.replace(/_/g, " ")} (${zoneLabel(deviceZone, Date.now() / 1000)})`}.`}
+              >
+                <select className="og-input" value={form.zone} onChange={setDate("zone")}>
+                  {/* the zone list differs between the server and some browsers: the full list only once mounted */}
+                  {(mounted ? zoneList(form.zone) : [form.zone]).map((z) => (
+                    <option key={z} value={z}>
+                      {z.replace(/_/g, " ")}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field
+                label="Starts"
+                hint={
+                  startPassed
+                    ? "This start time has already passed. Guests can still deposit until the event ends, but you will not be able to turn anyone away."
+                    : shown(form.start)
+                      ? `${shown(form.start)}, in the event's time zone (${zoneName}). The guest page shows each visitor this time in their own time zone.`
+                      : `In the event's time zone (${zoneName})`
+                }
+              >
+                <input className="og-input" type="datetime-local" value={form.start} onChange={setDate("start")} />
+              </Field>
+              <Field
+                label="Ends"
+                hint={
+                  endPassed
+                    ? "This end time has already passed. Choose a later end time."
+                    : shown(form.end)
+                      ? `${shown(form.end)}. Deposits stay open until then, for walk-ins.`
+                      : "Deposits stay open until then, for walk-ins."
+                }
+              >
+                <input className="og-input" type="datetime-local" value={form.end} onChange={setDate("end")} />
+              </Field>
+              <Field
+                label="Days to confirm who came"
+                hint={`${MIN_SETTLEMENT_WINDOW / 86_400} to ${MAX_SETTLEMENT_WINDOW / 86_400} days after the event ends. Once you confirm the list, guests left off have 1 day to challenge. Miss the deadline and every guest can withdraw their full deposit.`}
+              >
+                <input
+                  className="og-input"
+                  type="number"
+                  min={MIN_SETTLEMENT_WINDOW / 86_400}
+                  max={MAX_SETTLEMENT_WINDOW / 86_400}
+                  step={1}
+                  value={form.deadlineDays}
+                  onChange={set("deadlineDays")}
+                />
+              </Field>
+              <Field label="Capacity" hint="Leave empty for no limit.">
+                <input
+                  className="og-input"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete="off"
+                  value={form.capacity}
+                  onChange={set("capacity")}
+                />
+              </Field>
+            </div>
+          </GlassCard>
+          <ErrorLine error={error} />
+          {earlierPending && earlier && earlier.record.contractAccount && (
+            <p className="og-note" data-testid="create-earlier" role="status">
+              Your wallet is a Safe or smart account: the event you created is waiting in its queue. Approve or reject
+              it there.{" "}
+              <Button
+                className="kb-link kb-tap"
+                onPress={() => {
+                  if (!factory || !address) return;
+                  sentTxStore.forget(DEFAULT_CHAIN_ID, factory, address, earlier.record.hash);
+                  void sent.refetch();
+                }}
+              >
+                I rejected it in my wallet, create again
+              </Button>
             </p>
           )}
-          <Field
-            label="Time zone of the event"
-            full
-            hint={`${zoneLabel(form.zone, zonedUnix(form.start, form.zone) || 0)}. Use the event's own time zone, as set on Luma. Your device is set to ${deviceZone.startsWith("Etc/") ? zoneLabel(deviceZone, Date.now() / 1000) : `${deviceZone.replace(/_/g, " ")} (${zoneLabel(deviceZone, Date.now() / 1000)})`}.`}
+          {earlierPending && earlier && !earlier.record.contractAccount && !earlierStale && (
+            <p className="og-note" data-testid="create-earlier" role="status">
+              An event you created from this wallet is still confirming (<TxLink tx={earlier.record.hash} />
+              ). It will appear under{" "}
+              <Link href={paths.organise.getHref()} className="kb-link">
+                Manage your events
+              </Link>
+              .
+            </p>
+          )}
+          {earlierPending && earlier && !earlier.record.contractAccount && earlierStale && (
+            <p className="og-note" data-testid="create-earlier" role="status">
+              An event you created from this wallet is still waiting to confirm (<TxLink tx={earlier.record.hash} />
+              ). Speed it up or cancel it in your wallet. This page unlocks once it is confirmed or cancelled.
+            </p>
+          )}
+          {minePending && (
+            <p className="og-note" role="status" data-testid="create-pending">
+              {mineSent ? (
+                <>
+                  Creating your event… Waiting for confirmation (<TxLink tx={mineSent} />
+                  ). Keep this page open.
+                </>
+              ) : (
+                "Confirm in your wallet."
+              )}
+            </p>
+          )}
+          {busyElsewhere && holder && (
+            <p className="og-note" role="status" data-testid="elsewhere-pending">
+              {holder.hash ? (
+                <>
+                  A transaction you sent from this wallet is still confirming (<TxLink tx={holder.hash} />
+                  ). You can create the event once it is confirmed.
+                </>
+              ) : (
+                "Your wallet has another request open. You can create the event once it is done."
+              )}
+            </p>
+          )}
+          {noticeContract && !created && !minePending && (
+            <p className="og-success" data-testid="create-earlier" role="status">
+              Your event was created.{" "}
+              <Link href={paths.organiseEvent.getHref(noticeContract)} className="kb-link">
+                Open the event
+              </Link>
+              .
+            </p>
+          )}
+          {earlierFailed && (
+            <p className="og-note" data-testid="create-earlier" role="status">
+              Your earlier create did not go through, so you can create the event now.
+            </p>
+          )}
+          {created && !error && (
+            <p className="og-note" role="status">
+              Your event is created. Opening it… If it does not open,{" "}
+              <Link href={paths.organise.getHref()} className="kb-link">
+                find it under Manage your events
+              </Link>
+              .
+            </p>
+          )}
+          <Primary
+            gate={gate(created ? null : reason)}
+            pending={minePending || created}
+            busy={minePending || created}
+            onPress={create}
           >
-            <select className="og-input" value={form.zone} onChange={set("zone")}>
-              {/* the zone list differs between the server and some browsers: the full list only once mounted */}
-              {(mounted ? zoneList(form.zone) : [form.zone]).map((z) => (
-                <option key={z} value={z}>
-                  {z.replace(/_/g, " ")}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field
-            label="Starts"
-            hint={
-              startPassed
-                ? "This start time has already passed. Guests can still deposit until the event ends, but you will not be able to turn anyone away."
-                : shown(form.start)
-                  ? `${shown(form.start)}, in the event's time zone (${zoneName}). The guest page shows each visitor this time in their own time zone.`
-                  : `In the event's time zone (${zoneName})`
-            }
-          >
-            <input className="og-input" type="datetime-local" value={form.start} onChange={set("start")} />
-          </Field>
-          <Field
-            label="Ends"
-            hint={
-              endPassed
-                ? "This end time has already passed. Choose a later end time."
-                : shown(form.end)
-                  ? `${shown(form.end)}. Deposits stay open until then, for walk-ins.`
-                  : "Deposits stay open until then, for walk-ins."
-            }
-          >
-            <input className="og-input" type="datetime-local" value={form.end} onChange={set("end")} />
-          </Field>
-          <Field
-            label="Days to confirm who came"
-            hint={`${MIN_SETTLEMENT_WINDOW / 86_400} to ${MAX_SETTLEMENT_WINDOW / 86_400} days after the event ends. Once you confirm the list, guests left off have 1 day to challenge. Miss the deadline and every guest can withdraw their full deposit.`}
-          >
-            <input
-              className="og-input"
-              type="number"
-              min={MIN_SETTLEMENT_WINDOW / 86_400}
-              max={MAX_SETTLEMENT_WINDOW / 86_400}
-              step={1}
-              value={form.deadlineDays}
-              onChange={set("deadlineDays")}
-            />
-          </Field>
-          <Field label="Capacity" hint="Leave empty for no limit.">
-            <input
-              className="og-input"
-              type="text"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              autoComplete="off"
-              value={form.capacity}
-              onChange={set("capacity")}
-            />
-          </Field>
+            {created ? "Opening your event…" : "Create the event"}
+          </Primary>
+          <p className="og-note">
+            Runs on {DEFAULT_CHAIN.name}. Creating an event is free apart from the network fee: it takes one transaction
+            from your wallet. The event&apos;s rules are fixed in the contract: nobody, including you, can change them
+            or take the deposits. After the event, a guest you leave off the list can challenge. You can add them until
+            the 1-day challenge window closes, or send the case to Kleros
+            {fee === undefined ? "" : ` (currently ${formatEther(fee)} ETH)`} within 1 day of their challenge. If you do
+            neither, they are added.
+          </p>
         </div>
-      </GlassCard>
-      <ErrorLine error={error} />
-      {earlierPending && earlier && earlier.record.contractAccount && (
-        <p className="og-note" data-testid="create-earlier" role="status">
-          Your wallet is a Safe or smart account: the event you created is waiting in its queue. Approve or reject it
-          there.{" "}
-          <Button
-            className="kb-link kb-tap"
-            onPress={() => {
-              if (!factory || !address) return;
-              sentTxStore.forget(DEFAULT_CHAIN_ID, factory, address, earlier.record.hash);
-              void sent.refetch();
-            }}
-          >
-            I rejected it in my wallet, create again
-          </Button>
-        </p>
-      )}
-      {earlierPending && earlier && !earlier.record.contractAccount && !earlierStale && (
-        <p className="og-note" data-testid="create-earlier" role="status">
-          An event you created from this wallet is still confirming (<TxLink tx={earlier.record.hash} />
-          ). It will appear under{" "}
-          <Link href={paths.organise.getHref()} className="kb-link">
-            Manage your events
-          </Link>
-          .
-        </p>
-      )}
-      {earlierPending && earlier && !earlier.record.contractAccount && earlierStale && (
-        <p className="og-note" data-testid="create-earlier" role="status">
-          An event you created from this wallet is still waiting to confirm (<TxLink tx={earlier.record.hash} />
-          ). Speed it up or cancel it in your wallet. This page unlocks once it is confirmed or cancelled.
-        </p>
-      )}
-      {minePending && (
-        <p className="og-note" role="status" data-testid="create-pending">
-          {mineSent ? (
-            <>
-              Creating your event… Waiting for confirmation (<TxLink tx={mineSent} />
-              ). Keep this page open.
-            </>
-          ) : (
-            "Confirm in your wallet."
-          )}
-        </p>
-      )}
-      {busyElsewhere && holder && (
-        <p className="og-note" role="status" data-testid="elsewhere-pending">
-          {holder.hash ? (
-            <>
-              A transaction you sent from this wallet is still confirming (<TxLink tx={holder.hash} />
-              ). You can create the event once it is confirmed.
-            </>
-          ) : (
-            "Your wallet has another request open. You can create the event once it is done."
-          )}
-        </p>
-      )}
-      {noticeContract && !created && !minePending && (
-        <p className="og-success" data-testid="create-earlier" role="status">
-          Your event was created.{" "}
-          <Link href={paths.organiseEvent.getHref(noticeContract)} className="kb-link">
-            Open the event
-          </Link>
-          .
-        </p>
-      )}
-      {earlierFailed && (
-        <p className="og-note" data-testid="create-earlier" role="status">
-          Your earlier create did not go through, so you can create the event now.
-        </p>
-      )}
-      {created && !error && (
-        <p className="og-note" role="status">
-          Your event is created. Opening it… If it does not open,{" "}
-          <Link href={paths.organise.getHref()} className="kb-link">
-            find it under Manage your events
-          </Link>
-          .
-        </p>
-      )}
-      <Primary
-        gate={gate(created ? null : reason)}
-        pending={minePending || created}
-        busy={minePending || created}
-        onPress={create}
-      >
-        {created ? "Opening your event…" : "Create the event"}
-      </Primary>
-      <p className="og-note">
-        Runs on {DEFAULT_CHAIN.name}. Creating an event is free apart from the network fee: it takes one transaction
-        from your wallet. The event&apos;s rules are fixed in the contract: nobody, including you, can change them or
-        take the deposits. After the event, a guest you leave off the list can challenge. You can add them until the
-        1-day challenge window closes, or send the case to Kleros
-        {fee === undefined ? "" : ` (currently ${formatEther(fee)} ETH)`} within 1 day of their challenge. If you do
-        neither, they are added.
-      </p>
+        <GuestPagePreview
+          link={lumaLink}
+          query={lumaQuery}
+          name={form.name}
+          when={
+            shown(form.start) && shown(form.end) ? joinDateRange(shown(form.start), shown(form.end)) : shown(form.start)
+          }
+        />
+      </div>
     </div>
+  );
+}
+
+/**
+ * Below the deposit card, guests see the event's Luma details when the Luma event is public: the same section,
+ * drawn here as the organiser types.
+ */
+function GuestPagePreview({
+  link,
+  query,
+  name,
+  when,
+}: {
+  link: string | null;
+  query: ReturnType<typeof useLumaDetails>;
+  name: string;
+  when: string;
+}) {
+  const luma = publicLuma(query.data);
+  const status = !link
+    ? "Paste the event's Luma link to see the details guests will see below the deposit card."
+    : query.isPending
+      ? "Reading the Luma page…"
+      : query.isError
+        ? "Luma did not answer, so the details cannot be shown right now. Guests still see the deposit card and a link to Luma."
+        : !luma
+          ? "This Luma event is private, so guests see only the deposit card and a link to Luma. Make it public on Luma to show its details here."
+          : "Guests see these details from Luma below the deposit card.";
+  return (
+    <aside className="og-aside" aria-label="Guest page preview" data-testid="guest-preview">
+      <h2 className="og-h2">Guest page preview</h2>
+      <p className="og-note" data-testid="guest-preview-status" role="status">
+        {status}
+      </p>
+      {link && (
+        <div className="og-guest-preview">
+          <div className="og-guest-head">
+            <strong>{name.trim() || "Your event's name"}</strong>
+            {when && <span>{when}</span>}
+          </div>
+          <EventDetailsView
+            details={{
+              title: luma ? name.trim() || luma.name : null,
+              name: null,
+              when: luma ? when || null : null,
+              where: null,
+              venue: luma?.venue ?? null,
+              hosts: luma?.hosts ?? [],
+              link,
+            }}
+            description={luma?.description ?? ""}
+            coverUrl={luma?.cover ?? undefined}
+            links={[]}
+            preview={
+              luma ? { title: luma.name ?? "", siteName: "Luma", image: luma.cover ? null : luma.social } : undefined
+            }
+          />
+        </div>
+      )}
+    </aside>
   );
 }

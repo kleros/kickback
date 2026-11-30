@@ -1,4 +1,4 @@
-import { isShowableTime, zonedDateText } from "@/utils/time";
+import { isShowableTime, joinDateRange, zonedDateText } from "@/utils/time";
 
 import type { EventClock } from "@/lib/presence";
 
@@ -77,4 +77,12 @@ export function sameClock(unix: number, clock: EventClock | null, timeZone?: str
     return offset === clock.offset;
   }
   return visitorOffset === clock.offset;
+}
+
+/** "Wed 4 Nov 2026, 18:00 – 22:00 GMT+5:30", or both dates when it runs past midnight. */
+export function rangeText(start: number, end: number, clock: EventClock | null, timeZone?: string) {
+  const a = eventDateText(start, clock, timeZone);
+  const b = eventDateText(end, clock, timeZone);
+  // every date text ends with its zone: show it once, after the end time
+  return joinDateRange(a, b);
 }

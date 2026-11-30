@@ -9,8 +9,13 @@ export async function GET(request: Request) {
     "Cache-Control": "public, max-age=3600",
   };
   try {
-    const { bytes, mime } = await previewImage(new URL(request.url).searchParams.get("url") ?? "");
-    return new Response(new Uint8Array(bytes), { headers: { ...headers, "Content-Type": mime } });
+    const { bytes, mime, url } = await previewImage(new URL(request.url).searchParams.get("url") ?? "");
+    // a Luma upload never changes at its address: kept a day in the browser and a week on the CDN
+    const cache =
+      url.hostname === "images.lumacdn.com"
+        ? { "Cache-Control": "public, max-age=86400, s-maxage=604800, immutable" }
+        : {};
+    return new Response(new Uint8Array(bytes), { headers: { ...headers, ...cache, "Content-Type": mime } });
   } catch {
     return Response.json(
       { error: "Preview image unavailable." },

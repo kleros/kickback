@@ -187,3 +187,24 @@ export function wallClockExists(value: string, zone: string): boolean {
     return true;
   }
 }
+
+/** The wall clock "2026-11-24T18:00" in `zone` at unix seconds `unix` (for a datetime-local input), or "". */
+export function wallClockText(unix: number, zone: string): string {
+  if (!Number.isFinite(unix)) return "";
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).formatToParts(new Date(unix * 1000));
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+    const text = `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+    return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text) ? text : "";
+  } catch {
+    return "";
+  }
+}

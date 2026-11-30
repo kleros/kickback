@@ -8,6 +8,7 @@ import {
   fetchPreviewResource,
   linkPreview,
   previewImage,
+  previewImageUrl,
   previewTransport,
   type PreviewTransport,
 } from "../preview";
@@ -264,12 +265,70 @@ describe("metadata and images", () => {
     for (const [mime, body] of [
       ["image/svg+xml", "<svg/>"],
       ["image/png", "<script/>"],
-      ["image/png", "a".repeat(1024 * 1024 + 1)],
-    ]) {
+      ["image/png", "a".repeat(1.5 * 1024 * 1024 + 1)],
+      ["image/png", new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, ...new Uint8Array(1.5 * 1024 * 1024)])],
+    ] as const) {
       const t = transport();
       t.fetch = async () => new Response(body, { headers: { "content-type": mime! } });
       await expect(previewImage("https://luma.com/image", t)).rejects.toThrow();
     }
+  });
+  it("proxies Luma pictures from images.lumacdn.com only, never pages from it", async () => {
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const t = transport();
+    t.fetch = async () => new Response(png, { headers: { "content-type": "image/png" } });
+    const cover = "https://images.lumacdn.com/uploads/ma/0b7c2d3e.png";
+    expect((await previewImage(cover, t)).url.hostname).toBe("images.lumacdn.com");
+    for (const raw of [
+      "https://evil.com/a.png",
+      "https://images.lumacdn.com.evil.com/a.png",
+      "https://x.images.lumacdn.com/a.png",
+      "https://lumacdn.com/a.png",
+      "http://images.lumacdn.com/a.png",
+      "https://images.lumacdn.com:8443/a.png",
+    ])
+      await expect(previewImage(raw, transport())).rejects.toThrow();
+    // a page is never fetched from the image host
+    await expect(linkPreview(cover, transport())).rejects.toThrow("not allowed");
+    expect(() => previewUrl(cover)).toThrow();
+    expect(previewImageUrl(cover).href).toBe(cover);
+    // a redirect from the image host to another host is refused
+    const bounce = transport();
+    bounce.fetch = vi.fn(
+      async () => new Response(null, { status: 302, headers: { location: "https://evil.com/a.png" } }),
+    );
+    await expect(previewImage(cover, bounce)).rejects.toThrow();
+    // a Luma page's og:image on its CDN is kept, through the proxy
+    expect(
+      (await linkPreview("https://luma.com/e", transport(`<meta property="og:image" content="${cover}">`))).image,
+    ).toBe(`/api/preview/image?url=${encodeURIComponent(cover)}`);
+  });
+  it("takes a stricter validator, Accept header, deadline and redirect limit when asked", async () => {
+    vi.useFakeTimers();
+    const t = transport();
+    t.fetch = vi.fn(async () => new Response(null, { status: 302, headers: { location: "/next" } }));
+    const only = (raw: string) => {
+      const url = new URL(raw);
+      if (url.hostname !== "luma.com") throw new Error("not allowed");
+      return url;
+    };
+    await expect(
+      fetchPreviewResource("https://luma.com/a", 10, ["application/json"], t, {
+        validate: only,
+        accept: "application/json",
+        maxRedirects: 0,
+      }),
+    ).rejects.toThrow("redirects");
+    expect(t.fetch).toHaveBeenCalledOnce();
+    expect(t.fetch).toHaveBeenCalledWith(expect.any(URL), publicIP, expect.any(AbortSignal), "application/json");
+    await expect(fetchPreviewResource("https://partiful.com/a", 10, [], t, { validate: only })).rejects.toThrow();
+    const slow = transport();
+    slow.fetch = () => new Promise(() => {});
+    const late = expect(fetchPreviewResource("https://luma.com/a", 10, [], slow, { timeoutMs: 500 })).rejects.toThrow(
+      "timed out",
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    await late;
   });
   it("provides a concrete production transport", () => {
     expect(previewTransport.resolve).toBeTypeOf("function");
