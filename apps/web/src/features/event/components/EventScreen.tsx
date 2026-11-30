@@ -18,6 +18,7 @@ import { TicketSkeleton } from "./TicketSkeleton";
 import {
   EventRefused,
   useBlockTime,
+  useChainTime,
   useCreatedBlock,
   useEvent,
   useReleasedBlock,
@@ -156,6 +157,9 @@ function LoadedEvent({ event, from, offline }: { event: KickbackEvent; from?: st
 
 export function EventScreen({ contract, from, initial }: { contract: string; from?: string; initial?: EventCard }) {
   const event = useEvent(contract);
+  // the chain's time is read alongside the event, not after it: the card needs both before Connect is usable
+  // (LoadedEvent's own read then finds it in the cache)
+  useChainTime(DEFAULT_CHAIN_ID);
 
   // once the event has loaded, a failed refresh keeps it (and a deposit that is confirming) on screen with a note:
   // the full-page error is only for a first load that never answered

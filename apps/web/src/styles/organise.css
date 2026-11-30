@@ -287,6 +287,32 @@
   font-size: 13px;
   line-height: 18px;
 }
+/* the organiser page's short states (loading, locked, refused) fill the first screen, so the footer starts below the
+   fold and stays there when one replaces another (136px: the main element's top and bottom padding) */
+.og-first-screen {
+  min-height: calc(100vh - var(--kb-header-h) - 136px);
+  min-height: calc(100dvh - var(--kb-header-h) - 136px);
+}
+/* the locked card's placeholder: its heading, one line of note and the Connect button */
+.og-skel-h2 {
+  height: 24px;
+  width: 75%;
+}
+.og-skel-note {
+  height: 18px;
+  width: 90%;
+}
+.og-skel-btn {
+  height: 52px;
+  width: 100%;
+  max-width: 200px;
+  border-radius: var(--kb-r-btn);
+}
+@media (max-width: 520px) {
+  .og-skel-btn {
+    max-width: none;
+  }
+}
 .og-locked svg {
   flex: none;
   margin-top: 2px;

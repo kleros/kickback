@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 
 import { presenceEventAbi } from "@kickback/contracts";
 import { gasLimitFor, isEth, revertName } from "@kickback/core";
-import { useAppKit, useAppKitState } from "@reown/appkit/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getConnectorClient } from "@wagmi/core";
 import { encodeFunctionData, isAddressEqual, type Address } from "viem";
@@ -15,6 +14,7 @@ import { STALE_TIME } from "@/lib/query";
 import { useChainTime } from "@/lib/web3/chain-time";
 import { isRejected, isUnknownChain } from "@/lib/web3/chainErrors";
 import { connectWallet, hasInjectedWallet, installedWallets } from "@/lib/web3/connect";
+import { openPicker, usePickerOpen } from "@/lib/web3/picker";
 import { SendError, sentTxStore, useSentTx, useSendBusy, useSendHolder } from "@/lib/web3/send";
 import { wagmiConfig } from "@/lib/web3/wagmi";
 
@@ -124,8 +124,7 @@ export interface DepositController {
 export function useDepositState(event: KickbackEvent, from?: string): DepositController {
   const { address, chainId, status } = useAccount();
   const client = usePublicClient({ chainId: DEFAULT_CHAIN_ID });
-  const { open } = useAppKit();
-  const { open: modalOpen } = useAppKitState();
+  const modalOpen = usePickerOpen();
   const { switchChainAsync } = useSwitchChain();
   const [asked, setAsked] = useState(false);
   const [needsChain, setNeedsChain] = useState(false);
@@ -368,7 +367,7 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
       if (restoring) return;
       setHasProvider(installedWallets().length > 0 || hasInjectedWallet());
       setAsked(true);
-      void connectWallet(() => open({ view: "Connect" }));
+      void connectWallet(openPicker);
     },
     switchChain: () => {
       // a second prompt while the first is open is refused by the wallet as "already pending"

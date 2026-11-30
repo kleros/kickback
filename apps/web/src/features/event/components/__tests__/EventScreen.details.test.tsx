@@ -24,6 +24,7 @@ vi.mock("../../api/useEvent", () => ({
   useCreatedBlock: () => ({ data: undefined }),
   useReleasedBlock: () => ({ data: undefined }),
   useBlockTime: () => ({ data: undefined }),
+  useChainTime: () => ({ data: undefined }),
 }));
 vi.mock("../../hooks/useReceiptShare", () => ({ useReceiptShare: () => ({ text: "", luma: "", guestLink: "" }) }));
 vi.mock("../../hooks/useDepositState", () => ({ useDepositState: () => controller }));

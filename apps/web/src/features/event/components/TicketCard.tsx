@@ -14,6 +14,8 @@ import { CheckIcon, ExternalIcon, ShieldCheckIcon } from "@/components/ui/icons"
 import { NumberPop } from "@/components/ui/NumberPop";
 import { TextSwap } from "@/components/ui/TextSwap";
 
+import { preloadPickerOnIntent } from "@/lib/web3/picker";
+
 import type { DepositView, LineActionId, StatusLine } from "../model/depositState";
 
 export interface TicketActions {
@@ -312,6 +314,9 @@ export const TicketCard = forwardRef<HTMLElement, TicketCardProps>(function Tick
             glyph={view.glyph}
             isPending={view.glyph !== undefined}
             isDisabled={view.disabled}
+            // Connect is likely to be pressed: start loading the wallet picker now, so it opens sooner
+            onPressStart={view.action === "connect" ? preloadPickerOnIntent : undefined}
+            onFocus={view.action === "connect" ? preloadPickerOnIntent : undefined}
             onPress={press}
           >
             {view.button}

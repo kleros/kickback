@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 
-import { useAppKit, useAppKitState } from "@reown/appkit/react";
 import { getConnectorClient } from "@wagmi/core";
 import { addChain } from "viem/actions";
 import { useAccount, useSwitchChain } from "wagmi";
@@ -11,6 +10,7 @@ import { GradientButton } from "@/components/ui/GradientButton";
 
 import { isUnknownChain, switchErrorText } from "@/lib/web3/chainErrors";
 import { connectWallet } from "@/lib/web3/connect";
+import { openPicker, preloadPickerOnIntent, usePickerOpen } from "@/lib/web3/picker";
 import { wagmiConfig } from "@/lib/web3/wagmi";
 
 import { DEFAULT_CHAIN, DEFAULT_CHAIN_ID } from "@/config/chains";
@@ -18,8 +18,7 @@ import { DEFAULT_CHAIN, DEFAULT_CHAIN_ID } from "@/config/chains";
 /** Connect, or switch to the app's chain: whichever the wallet needs next. The header shows the address. */
 export function ConnectWallet({ text = "Connect wallet", className }: { text?: string; className?: string }) {
   const { address, isConnected, chainId, status } = useAccount();
-  const { open } = useAppKit();
-  const { open: isOpen } = useAppKitState();
+  const isOpen = usePickerOpen();
   const { switchChain, switchChainAsync, isPending, error, reset } = useSwitchChain();
   const [addFailed, setAddFailed] = useState(false);
   // the add-chain prompt is open in the wallet: a second request would be refused as "already pending"
@@ -81,7 +80,10 @@ export function ConnectWallet({ text = "Connect wallet", className }: { text?: s
       isDisabled={isOpen || connecting || status === "reconnecting"}
       isPending={connecting}
       glyph={connecting ? "ring" : undefined}
-      onPress={() => void connectWallet(() => open({ view: "Connect" }))}
+      // a press is likely: start loading the picker now, so it opens sooner
+      onPressStart={preloadPickerOnIntent}
+      onFocus={preloadPickerOnIntent}
+      onPress={() => void connectWallet(openPicker)}
     >
       {text}
     </GradientButton>

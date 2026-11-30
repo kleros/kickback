@@ -11,7 +11,10 @@ export const hasInjectedWallet = () => typeof window !== "undefined" && "ethereu
  * when no provider exists at all (it would only fail with "Provider not found").
  */
 export function installedWallets() {
-  const injected = getConnectors(wagmiConfig).filter((c) => c.type === "injected");
+  // one per id: the picker, once loaded, must not make one wallet count as two
+  const injected = getConnectors(wagmiConfig).filter(
+    (c, i, all) => c.type === "injected" && all.findIndex((other) => other.id === c.id) === i,
+  );
   const named = injected.filter((c) => c.id !== "injected");
   return named.length ? named : injected.filter(hasInjectedWallet);
 }
@@ -22,8 +25,13 @@ let inFlight = false;
  * Inside a wallet app's own browser on a phone: one injected wallet that is not a browser's built-in one
  * (Brave Wallet and Opera's wallet are injected even when the guest keeps their funds in a phone wallet app).
  */
-function inWalletApp() {
-  if (!/Android|iPhone|iPad|Mobi/i.test(navigator.userAgent) || !hasInjectedWallet()) return false;
+export function inWalletApp() {
+  if (
+    typeof navigator === "undefined" ||
+    !/Android|iPhone|iPad|Mobi/i.test(navigator.userAgent) ||
+    !hasInjectedWallet()
+  )
+    return false;
   const provider = (window as unknown as { ethereum?: { isBraveWallet?: boolean; isOpera?: boolean } }).ethereum;
   return !(provider?.isBraveWallet || provider?.isOpera);
 }

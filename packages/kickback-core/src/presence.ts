@@ -123,15 +123,28 @@ export async function readEvent(
       "NOT_KICKBACK",
     );
   const contract = getAddress(String(address).toLowerCase());
-  if (!isContractCode(await client.getCode({ address: contract })))
-    throw new KickbackError(`There is no contract at ${contract} on this network.`, "NO_KICKBACK_CONTRACT");
-  let r;
-  try {
-    // one round of reads (viem batches them into one request when the transport allows it)
-    r = await Promise.all(
+  // one round: the code, the fields and the factory's listing are asked for together (viem batches them into one
+  // request when the transport allows it), and judged below in order, so the first problem found is the one reported
+  const [code, fields, listing] = await Promise.allSettled([
+    client.getCode({ address: contract }),
+    Promise.all(
       FIELDS.map((functionName) => client.readContract({ address: contract, abi: presenceEventAbi, functionName })),
-    );
-  } catch (e) {
+    ),
+    protocol
+      ? client.readContract({
+          address: protocol.factory,
+          abi: presenceFactoryAbi,
+          functionName: "isEvent",
+          args: [contract],
+        })
+      : Promise.resolve(false),
+  ]);
+  // first the code: with none at the address the fields fail too (zero data), which is not a verdict on a contract
+  if (code.status === "rejected") throw code.reason;
+  if (!isContractCode(code.value))
+    throw new KickbackError(`There is no contract at ${contract} on this network.`, "NO_KICKBACK_CONTRACT");
+  if (fields.status === "rejected") {
+    const e: unknown = fields.reason;
     // only an answer from the contract itself is a verdict on it; network trouble is passed on as it is
     const verdict =
       e instanceof BaseError &&
@@ -173,7 +186,7 @@ export async function readEvent(
     arbitrator,
     settings,
     owedTotal,
-  ] = r as unknown as [
+  ] = fields.value as unknown as [
     Address,
     Address,
     Address,
@@ -197,14 +210,11 @@ export async function readEvent(
     bigint,
   ];
   if (protocol) {
-    const listed =
-      isAddressEqual(factory, protocol.factory) &&
-      (await client.readContract({
-        address: protocol.factory,
-        abi: presenceFactoryAbi,
-        functionName: "isEvent",
-        args: [contract],
-      }));
+    let listed = false;
+    if (isAddressEqual(factory, protocol.factory)) {
+      if (listing.status === "rejected") throw listing.reason;
+      listed = listing.value;
+    }
     if (!listed)
       throw new KickbackError(
         `The contract at ${contract} looks like an event, but it was not created by this site's factory (${protocol.factory}).`,

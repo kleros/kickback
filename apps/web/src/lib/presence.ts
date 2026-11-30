@@ -64,11 +64,45 @@ const RESOLVER_ABI = parseAbi(["function disputes(uint256) view returns (bytes, 
 
 export const eventKey = (contract: string) => ["event", DEFAULT_CHAIN_ID, contract.toLowerCase()] as const;
 
-/** Reads and checks an event: it must be a clone this site's factory created (isEvent), or EventRefused is thrown. */
+/** The heldAtEnd read, kept with the event's own queries (it is refreshed whenever they are). */
+export const heldAtEndKey = (contract: string) => [...eventKey(contract), "held-at-end"] as const;
+
+/** Whether heldAtEnd means anything for this event: an open event with no deposit now. */
+export const asksHeldAtEnd = (info: Pick<EventInfo, "phase" | "stakerCount">) =>
+  info.phase === 0 && info.stakerCount === 0;
+
+/**
+ * An open event with no deposit now: whether any guest held one at the end (kept, or refunded after a missed
+ * deadline). Undefined when the read failed or the question does not apply.
+ */
+export async function readHeldAtEnd(
+  client: Parameters<typeof readEvent>[0],
+  info: Pick<EventInfo, "contract" | "phase" | "stakerCount">,
+): Promise<boolean | undefined> {
+  if (!asksHeldAtEnd(info)) return undefined;
+  try {
+    const c = { address: info.contract, abi: presenceEventAbi } as const;
+    const stakers = await client.readContract({ ...c, functionName: "stakers" });
+    const statuses = await Promise.all(
+      stakers.map((s) => client.readContract({ ...c, functionName: "status", args: [s] })),
+    );
+    // Staker (1) or Refunded (3): a deposit was held at the end; Rejected (2) was refunded before the start
+    return statuses.some((st) => Number(st) === 1 || Number(st) === 3);
+  } catch {
+    // unknown: the phase falls back to the deadline
+    return undefined;
+  }
+}
+
+/**
+ * Reads and checks an event: it must be a clone this site's factory created (isEvent), or EventRefused is thrown.
+ * `withHeldAtEnd: false` leaves heldAtEnd out (one round of reads fewer), for a page that reads it on its own.
+ */
 export async function loadEvent(
   client: Parameters<typeof readEvent>[0],
   contract: string,
   protocol = PROTOCOL,
+  { withHeldAtEnd = true }: { withHeldAtEnd?: boolean } = {},
 ): Promise<KickbackEvent> {
   let info: EventInfo;
   try {
@@ -123,19 +157,7 @@ export async function loadEvent(
       // unknown
     }
   // an open event with no deposit now: nobody deposited (or all were turned away), or every refund was taken back
-  let heldAtEnd: boolean | undefined;
-  if (info.phase === 0 && info.stakerCount === 0)
-    try {
-      const c = { address: info.contract, abi: presenceEventAbi } as const;
-      const stakers = await client.readContract({ ...c, functionName: "stakers" });
-      const statuses = await Promise.all(
-        stakers.map((s) => client.readContract({ ...c, functionName: "status", args: [s] })),
-      );
-      // Staker (1) or Refunded (3): a deposit was held at the end; Rejected (2) was refunded before the start
-      heldAtEnd = statuses.some((st) => Number(st) === 1 || Number(st) === 3);
-    } catch {
-      // unknown: the phase falls back to the deadline
-    }
+  const heldAtEnd = withHeldAtEnd ? await readHeldAtEnd(client, info) : undefined;
   return {
     ...info,
     heldAtEnd,

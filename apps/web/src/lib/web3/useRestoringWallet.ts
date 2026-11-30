@@ -4,20 +4,16 @@ import { useEffect, useState } from "react";
 
 import { useAccount } from "wagmi";
 
-/** A connection that wagmi saved in its cookie (`wagmi.store`) and will try to restore on load. */
-function hasSavedSession() {
-  try {
-    const raw = document.cookie
-      .split("; ")
-      .find((c) => c.startsWith("wagmi.store="))
-      ?.slice("wagmi.store=".length);
-    if (!raw) return false;
-    const current = (JSON.parse(decodeURIComponent(raw)) as { state?: { current?: string | null } }).state?.current;
-    return typeof current === "string" && current.length > 0;
-  } catch {
-    return false;
-  }
-}
+import { hasSavedSession } from "./savedSession";
+import { cookieAtLoad } from "./wagmi";
+
+/**
+ * wagmi rewrites its cookie while the page loads, so until it has had its try at reconnecting, the saved session is
+ * read from the cookies as the page found them; after that its cookie is current again (a connect or disconnect
+ * since the load is in it, and not in the copy).
+ */
+let firstTryDone = false;
+const savedSession = () => (firstTryDone ? hasSavedSession() : hasSavedSession(cookieAtLoad));
 
 /**
  * True while a saved wallet may still be reconnecting on page load. wagmi reports "disconnected" until its
@@ -30,12 +26,18 @@ export function useRestoringWallet() {
   const [saved, setSaved] = useState<boolean | null>(null);
   const [tried, setTried] = useState(false);
   useEffect(() => {
-    setSaved(hasSavedSession());
-    const timer = setTimeout(() => setTried(true), 4_000);
+    setSaved(savedSession());
+    const timer = setTimeout(() => {
+      firstTryDone = true;
+      setTried(true);
+    }, 4_000);
     return () => clearTimeout(timer);
   }, []);
   useEffect(() => {
-    if (status === "reconnecting" || status === "connected") setTried(true);
+    if (status === "reconnecting" || status === "connected") {
+      firstTryDone = true;
+      setTried(true);
+    }
   }, [status]);
   if (address) return false;
   if (status === "reconnecting") return true;

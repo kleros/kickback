@@ -1,12 +1,22 @@
 "use client";
 
+import { useMemo } from "react";
+
 import { presenceEventAbi } from "@kickback/contracts";
 import { getLogsChunked } from "@kickback/core";
 import { useQuery } from "@tanstack/react-query";
 import { getAbiItem, type Address } from "viem";
 import { usePublicClient } from "wagmi";
 
-import { eventKey, loadEvent, EventRefused, type KickbackEvent } from "@/lib/presence";
+import {
+  asksHeldAtEnd,
+  eventKey,
+  heldAtEndKey,
+  loadEvent,
+  readHeldAtEnd,
+  EventRefused,
+  type KickbackEvent,
+} from "@/lib/presence";
 import { STALE_TIME } from "@/lib/query";
 
 import { DEFAULT_CHAIN_ID } from "@/config/chains";
@@ -15,20 +25,35 @@ import { FROM_BLOCK, PROTOCOL } from "@/config/protocol";
 import { foldGuestLogs, type WalletDeposits } from "../model/guestLogs";
 
 export { eventKey, loadEvent, EventRefused, type KickbackEvent, type RefusalReason } from "@/lib/presence";
-export { useBlockTime } from "@/lib/web3/chain-time";
+export { useBlockTime, useChainTime } from "@/lib/web3/chain-time";
 
-/** The event at `contract`, read on-chain and checked against this site's factory. */
+/**
+ * The event at `contract`, read on-chain and checked against this site's factory. heldAtEnd (wording only, never
+ * the deposit button) is read on its own once the event is known, so the page does not wait for it.
+ */
 export function useEvent(contract: string) {
   const client = usePublicClient({ chainId: DEFAULT_CHAIN_ID });
 
-  return useQuery<KickbackEvent, Error>({
+  const query = useQuery<KickbackEvent, Error>({
     queryKey: eventKey(contract),
     enabled: client !== undefined,
     staleTime: STALE_TIME.live,
     refetchInterval: 10_000,
     retry: (count, error) => !(error instanceof EventRefused) && count < 2,
-    queryFn: () => loadEvent(client!, contract),
+    queryFn: () => loadEvent(client!, contract, undefined, { withHeldAtEnd: false }),
   });
+  const info = query.data;
+  const held = useQuery({
+    queryKey: heldAtEndKey(contract),
+    enabled: client !== undefined && info !== undefined && asksHeldAtEnd(info),
+    staleTime: STALE_TIME.live,
+    refetchInterval: 10_000,
+    // a failed read is "unknown" (null: react-query keeps no undefined)
+    queryFn: async () => (await readHeldAtEnd(client!, info!)) ?? null,
+  });
+  const heldAtEnd = info && asksHeldAtEnd(info) ? (held.data ?? undefined) : undefined;
+  const data = useMemo(() => (info && heldAtEnd !== undefined ? { ...info, heldAtEnd } : info), [info, heldAtEnd]);
+  return { ...query, data } as typeof query;
 }
 
 /**

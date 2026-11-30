@@ -72,7 +72,7 @@ export function ShellView({
   const refused = !isEventAddress(address) ? "not-address" : error instanceof EventRefused ? error.reason : null;
   if (refused)
     return (
-      <div className="og-page og-narrow" data-testid="organiser-refused">
+      <div className="og-page og-narrow og-first-screen" data-testid="organiser-refused">
         {back}
         <Refusal
           reason={refused}
@@ -119,9 +119,17 @@ export function ShellView({
   // a saved wallet is still reconnecting, or the owner is not known yet: nothing of the event, no Connect button
   if (event.restoring || (!data && !event.overview.isError))
     return (
-      <div className="og-page og-narrow" data-testid="organiser-restoring">
+      <div className="og-page og-narrow og-first-screen" data-testid="organiser-restoring">
         {back}
-        <p className="og-note" role="status">
+        {/* the locked card's footprint, so the card that replaces it moves nothing below */}
+        <section className="og-card og-locked flex flex-col gap-3" aria-hidden="true">
+          <div className="kb-skel og-skel-h2" />
+          <div className="kb-skel og-skel-note" />
+          <div className="og-actions">
+            <div className="kb-skel og-skel-btn" />
+          </div>
+        </section>
+        <p className="sr-only" role="status">
           Loading…
         </p>
       </div>
@@ -130,7 +138,7 @@ export function ShellView({
   const locked = !event.connected || (!!data && !event.isOwner);
   if (!locked && !data)
     return (
-      <div className="og-page og-narrow" data-testid="organiser-read-error">
+      <div className="og-page og-narrow og-first-screen" data-testid="organiser-read-error">
         {back}
         <p className="og-err" role="alert" data-testid="read-error">
           The network did not answer. Reload to try again.
@@ -146,7 +154,7 @@ export function ShellView({
     isAddressEqual(event.account, data.event.pendingOwner);
   if (locked)
     return (
-      <div className="og-page og-narrow" data-testid="organiser-locked">
+      <div className="og-page og-narrow og-first-screen" data-testid="organiser-locked">
         <div className="og-head">
           <Link href={paths.organise.getHref()} className="kb-link kb-tap text-sm">
             ← Manage your events

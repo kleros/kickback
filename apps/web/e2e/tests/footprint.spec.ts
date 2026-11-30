@@ -69,6 +69,15 @@ for (const width of [320, 360, 375] as const)
     await page.goto("/dev/deposit-states");
     await expect(page.locator("[data-gallery-state]")).toHaveCount(GALLERY_STATES.length);
     await page.evaluate(() => document.fonts.ready);
+    // the card's rise and the tick's pop-in scale them while they play: measure where they come to rest
+    await page.evaluate(() =>
+      Promise.all(
+        [...document.querySelectorAll('[data-testid="ticket"]')]
+          .flatMap((card) => card.getAnimations({ subtree: true }))
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => {})),
+      ),
+    );
     const over = await page.evaluate(() => {
       const bad: string[] = [];
       const cards = [...document.querySelectorAll<HTMLElement>('[data-testid="ticket"]')];
