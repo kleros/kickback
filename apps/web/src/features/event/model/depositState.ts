@@ -242,6 +242,8 @@ export interface DepositInput {
     refundedAt?: number;
     /** The latest payment out of the event to this wallet. */
     paidTx?: Hash;
+    /** Where that payment went: another address when the guest claimed to one (their wallet refused ETH). */
+    paidTo?: Address;
     /** This wallet's challenge of the list: the transaction that paid the Kleros fee. */
     challengeTx?: Hash;
     /** The latest payment to this wallet that it refused (PaymentFailed), not taken since. */
@@ -458,8 +460,11 @@ function organiserLine(input: DepositInput): string {
 }
 
 export const DEFAULT_FOOT = "Then give Luma your deposit link.";
-/** After the start the organiser can no longer turn a guest away with a refund: the card says so before a deposit. */
-export const LIVE_FOOT = "Turned away after the start? No refund.";
+/**
+ * After the start nobody can be turned away any more: the real risk for a walk-in is not being on the final list
+ * after the event (no refund then), so the card says that before a deposit.
+ */
+export const LIVE_FOOT = "Not on the final list? No refund.";
 /** The line a live event's deposit card leads with, where it has room. */
 export const LIVE_LINE = "Started: deposit once you are let in.";
 export { CLOSE_SLACK };
@@ -535,7 +540,7 @@ function walletText(message: string | undefined): string {
 export const depositsOpen = (phase: number, eventEnd: number, chainNow: number | undefined) =>
   phase === 0 && chainNow !== undefined && chainNow < eventEnd;
 
-/** The event has started and deposits are still open: the organiser can no longer turn anyone away with a refund. */
+/** The event has started and deposits are still open: the organiser can no longer turn anyone away. */
 export const isLive = (input: Pick<DepositInput, "phase" | "eventStart" | "eventEnd" | "chainNow">) =>
   input.phase === 0 &&
   input.eventStart !== undefined &&
@@ -650,7 +655,7 @@ function depositViewInner(input: DepositInput): DepositView {
   const amt = exactUnitsText(amount, asset.decimals);
   const connected = wallet.status === "connected" && wallet.address !== undefined;
   const onChain = connected && wallet.chainId === chain.id;
-  // the event has started and deposits are still open: a guest turned away now cannot get a refund
+  // the event has started and deposits are still open: deposit once let in, a guest left off the final list gets nothing back
   const live = isLive(input);
   const depositFoot = live ? LIVE_FOOT : DEFAULT_FOOT;
   const deposit = { action: "deposit" as const, foot: depositFoot, disabled: input.busy };
@@ -698,8 +703,9 @@ function depositViewInner(input: DepositInput): DepositView {
       : {
           action: "copy" as const,
           button: "Copy deposit link",
-          // after the start, Luma is where the guest is checked in, not approved
-          foot: live ? "Paste it in Luma at check-in." : "Paste it in Luma for approval.",
+          // after the start the organiser checks the deposit on the Guests tab, which takes this link (Luma is only
+          // for check-in): the guest sends it to the organiser
+          foot: live ? "Send it to the organiser." : "Paste it in Luma for approval.",
         }),
     ended: awaitingList || undefined,
     full: (!!input.capacity && input.stakerCount !== undefined && input.stakerCount >= input.capacity) || undefined,
@@ -1098,6 +1104,11 @@ function depositViewInner(input: DepositInput): DepositView {
 
   const openCases = input.openCases ?? 0;
   const payoutProof = [proofLine("Payout") ?? paidLine("Payout transaction")[0]].filter((l): l is StatusLine => !!l);
+  // the payout went to another address the guest chose (this wallet refused ETH): name that one, never this wallet
+  const elsewhere =
+    history?.paidTo && wallet.address && history.paidTo.toLowerCase() !== wallet.address.toLowerCase()
+      ? shortWallet(history.paidTo)
+      : undefined;
   // a Kleros case still holds a share: unless Kleros rules that guest came, part of it comes to the attendees
   // a case Kleros has ruled on still holds its share until someone settles it: anyone can, so the attendee can too
   const ruledOther = guest?.ruledCase;
@@ -1128,7 +1139,11 @@ function depositViewInner(input: DepositInput): DepositView {
       "Paid so far",
       [
         {
-          text: rising === 1 ? "A share is held for a Kleros case." : `Shares are held for ${rising} Kleros cases.`,
+          text: elsewhere
+            ? `Sent to ${elsewhere}. ${rising === 1 ? "A share is still held." : "Shares are still held."}`
+            : rising === 1
+              ? "A share is held for a Kleros case."
+              : `Shares are held for ${rising} Kleros cases.`,
         },
         ...payoutProof,
       ],
@@ -1140,7 +1155,10 @@ function depositViewInner(input: DepositInput): DepositView {
     return readOnly(
       "paid-out",
       "Paid out",
-      [{ text: `Sent to ${me}. All done.` }, ...payoutProof],
+      [
+        { text: elsewhere ? `Sent to ${elsewhere}, the address you chose.` : `Sent to ${me}. All done.` },
+        ...payoutProof,
+      ],
       guest.sharePaid,
       undefined,
       "Nothing left to do",
@@ -1598,7 +1616,14 @@ function depositViewInner(input: DepositInput): DepositView {
     );
 
   if (connected && guest?.status === 1) {
-    if (history?.txHash) return done(history.txHash, history.at);
+    if (history?.txHash) {
+      // the block time is read again when the logs refetch: the browser's own mined record keeps the date meanwhile
+      const own =
+        input.sent?.outcome === "mined" &&
+        isDepositRecord(input.sent) &&
+        input.sent.hash.toLowerCase() === history.txHash.toLowerCase();
+      return done(history.txHash, history.at ?? (own ? Math.floor(input.sent!.at / 1000) : undefined));
+    }
     // the browser's own record already names the mined deposit: no need to wait for the logs
     if (input.sent?.outcome === "mined" && isDepositRecord(input.sent))
       return done(input.sent.hash, Math.floor(input.sent.at / 1000));
@@ -1634,7 +1659,14 @@ function depositViewInner(input: DepositInput): DepositView {
     };
   }
 
-  if (send.status === "success" && send.hash && connected) return done(send.hash);
+  if (send.status === "success" && send.hash && connected)
+    // the browser's own record of this send, once mined, already dates it
+    return done(
+      send.hash,
+      sent?.outcome === "mined" && sent.hash.toLowerCase() === send.hash.toLowerCase()
+        ? Math.floor(sent.at / 1000)
+        : undefined,
+    );
   if (connected && sent?.outcome === "mined" && isDepositRecord(sent))
     return done(sent.hash, Math.floor(sent.at / 1000));
   // a mined record without call data cannot be told apart from a deposit until the contract answers

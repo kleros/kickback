@@ -102,22 +102,35 @@ export function unpaidLede(
   splits?: number,
   /** Of the open cases, those with a final "came" ruling: they can no longer raise the share. */
   cameRuled = 0,
+  /** Of the open cases, those ruled against their guest, not settled yet: settling splits their held shares. */
+  lostRuled = 0,
 ) {
   const n = unpaid.length;
   const came = Math.min(cameRuled, openCases);
   // the cases that can still raise the share: only these make it a share "so far"
   const rising = openCases - came;
   const soFar = rising > 0 ? " so far" : "";
+  // of those, the ones already ruled other than "came" (only settling is left) and the ones still undecided
+  const lost = Math.min(lostRuled, rising);
+  const undecided = rising - lost;
   const after =
     splits === undefined || splits < 1
       ? "after a Kleros case's held share was split"
       : splits === 1
         ? "after the share held for a Kleros case was split"
         : `after the shares held for ${splits} Kleros cases were split`;
-  const held =
-    rising === 1
-      ? `a share is held for the ${came > 0 ? "other " : ""}open Kleros case and is split among the attendees unless Kleros rules that guest came`
-      : `a share is held for each of the ${rising} ${came > 0 ? "other " : ""}open Kleros cases, and each is split among the attendees unless Kleros rules that guest came`;
+  const other = came > 0 || lost > 0 ? "other " : "";
+  const heldParts = [
+    lost === 1 &&
+      "a share is held for the ruled Kleros case until someone settles it; then it is split among the attendees",
+    lost > 1 &&
+      `a share is held for each of the ${lost} ruled Kleros cases until someone settles them; then each is split among the attendees`,
+    undecided === 1 &&
+      `a share is held for the ${other}open Kleros case and is split among the attendees unless Kleros rules that guest came`,
+    undecided > 1 &&
+      `a share is held for each of the ${undecided} ${other}open Kleros cases, and each is split among the attendees unless Kleros rules that guest came`,
+  ].filter((t): t is string => typeof t === "string");
+  const held = heldParts.join(", and ");
   // a final "came" ruling not settled yet: its share is held for that guest, and changes nobody else's
   const cameText =
     came === 0
@@ -127,7 +140,7 @@ export function unpaidLede(
         : ` Shares are held for ${came} guests Kleros ruled came until their cases are settled; then each goes to that guest.`;
   if (n === 0)
     return refused > 0
-      ? `Each attendee's share is ${fmt(share)}${soFar}. ${refused === 1 ? "Every other share has been sent. One could not be delivered because that wallet refuses the payment; it is kept for that guest, who can send it to another address on the guest page." : `Every other share has been sent. ${refused} could not be delivered because those wallets refuse the payment; they are kept for those guests, who can send them to another address on the guest page.`}${rising > 0 ? ` Also, ${held}.` : ""}${cameText}`
+      ? `Each attendee's share is ${fmt(share)}${soFar}. ${refused === 1 ? "All shares have been sent except one, whose wallet refuses the payment: it is kept for that guest, who can send it to another address on the guest page." : `All shares have been sent except ${refused}, whose wallets refuse the payment: they are kept for those guests, who can send them to another address on the guest page.`}${rising > 0 ? ` Also, ${held}.` : ""}${cameText}`
       : rising > 0
         ? `Each attendee's share is ${fmt(share)} so far. Every attendee has been paid so far; ${held}.${cameText}`
         : `Each attendee's share is ${fmt(share)}. Every attendee has been paid.${cameText}`;

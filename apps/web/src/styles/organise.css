@@ -1150,3 +1150,20 @@
 .og-selbar > .og-locked {
   flex: 1 1 100%;
 }
+
+/* a filter checkbox above a list (Attendance: "Show only guests not ticked"): a 44px tall tap area */
+.og-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--kb-text-2);
+  cursor: pointer;
+}
+.og-filter input {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  accent-color: var(--kb-blue);
+}

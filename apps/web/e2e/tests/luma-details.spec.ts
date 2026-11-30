@@ -1,5 +1,8 @@
 import type { Page } from "@playwright/test";
 
+import { lumaPublicFull } from "@/features/event/info/__tests__/lumaFixtures";
+import { parseLuma } from "@/features/event/info/luma";
+
 import { expect, test } from "../fixtures";
 import { LUMA_PRIVATE, LUMA_PUBLIC, routeLuma } from "../fixtures/luma";
 import { suiteEvent } from "../utils/suiteEvent";
@@ -8,6 +11,19 @@ import { suiteEvent } from "../utils/suiteEvent";
 const GUEST = "0x90F79bf6EB2c4f870365E785982E1f101E93b906";
 
 const PRIVATE_NOTE = "This Luma event is private";
+
+/** The public fixture with 12 hosts and a description long enough for "Read more". */
+function bigLuma() {
+  const raw = structuredClone(lumaPublicFull) as unknown as {
+    data: { hosts: unknown[]; description_mirror: { content: unknown[] } };
+  };
+  raw.data.hosts = Array.from({ length: 12 }, (_, i) => ({ api_id: `u${i}`, name: `Host number ${i + 1}` }));
+  raw.data.description_mirror.content.push({
+    type: "paragraph",
+    content: [{ type: "text", text: "word ".repeat(80) + "END" }],
+  });
+  return parseLuma(raw);
+}
 
 async function noSideScroll(page: Page) {
   return page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
@@ -122,6 +138,49 @@ test.describe("event details from Luma on the guest page", () => {
     });
 });
 
+test.describe("Luma details shown as Luma shows them", () => {
+  test("the venue's name, a Maps search for the named place, and +4 more hosts", async ({ page }) => {
+    await routeLuma(page, { body: bigLuma() });
+    await page.goto(`/event/${suiteEvent().contract}`);
+    const venue = page.getByTestId("event-venue");
+    await venue.scrollIntoViewIfNeeded();
+    await expect(venue.locator(".ed-venue-name")).toHaveText("Gray Area");
+    await expect(venue).toContainText("2665 Mission St, San Francisco, CA 94110, USA");
+    await expect(venue.getByRole("link", { name: /Open in Maps/ })).toHaveAttribute(
+      "href",
+      /query=Gray%20Area%2C%202665%20Mission%20St/,
+    );
+    const hosts = page.getByTestId("event-details").getByLabel("Hosts", { exact: true });
+    await expect(hosts).toContainText("Host number 8");
+    await expect(hosts).not.toContainText("Host number 9");
+    await expect(hosts.getByRole("link", { name: "4 more hosts on Luma (opens in a new tab)" })).toHaveText("+4 more");
+  });
+
+  test("an answer that takes 8 seconds is still shown", async ({ page }) => {
+    await routeLuma(page, { body: LUMA_PUBLIC, delayMs: 8_000 });
+    await page.goto(`/event/${suiteEvent().contract}`);
+    await expect(page.getByTestId("event-venue")).toContainText("Gray Area", { timeout: 15_000 });
+  });
+});
+
+test.describe("phone tap areas in the Luma details", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("Read more and Open in Maps are at least 44px tall to a finger", async ({ page }) => {
+    await routeLuma(page, { body: bigLuma() });
+    await page.goto(`/event/${suiteEvent().contract}`);
+    const tapHeight = (sel: string) =>
+      page.locator(sel).evaluate((el) => {
+        const after = getComputedStyle(el, "::after");
+        const extra = after.content === "none" ? 0 : -parseFloat(after.top) - parseFloat(after.bottom);
+        return el.getBoundingClientRect().height + extra;
+      });
+    await page.getByRole("button", { name: "Read more" }).scrollIntoViewIfNeeded();
+    expect(await tapHeight(".ed-more")).toBeGreaterThanOrEqual(44);
+    await page.getByTestId("event-venue").scrollIntoViewIfNeeded();
+    expect(await tapHeight(".ed-maps")).toBeGreaterThanOrEqual(44);
+  });
+});
+
 test.describe("guest page preview on the create page", () => {
   test("a public Luma event shows its details, and Fill from Luma fills the empty fields", async ({ page }) => {
     await routeLuma(page, { body: LUMA_PUBLIC });
@@ -144,6 +203,27 @@ test.describe("guest page preview on the create page", () => {
     // the preview takes the form's name
     await expect(preview.getByRole("heading", { level: 2, name: "Kleros Builders Night" })).toBeVisible();
     expect(await noSideScroll(page)).toBe(true);
+  });
+
+  test("an unnamed event shows one placeholder name, and Try again reads Luma again after a failure", async ({
+    page,
+  }) => {
+    let fail = true;
+    await routeLuma(page, { body: LUMA_PUBLIC });
+    await page.route("**/api/luma?*", async (route) => {
+      if (!fail) return route.fallback();
+      await route.fulfill({ status: 502, contentType: "application/json", body: '{"error":"x"}' });
+    });
+    await page.goto("/organise/new");
+    const preview = page.getByRole("complementary", { name: "Guest page preview" });
+    await page.getByLabel("Luma event page").fill("luma.com/cc7vxzrr");
+    await expect(preview.getByTestId("guest-preview-status")).toContainText("Luma did not answer", { timeout: 15_000 });
+    fail = false;
+    await preview.getByRole("button", { name: "Try again" }).click();
+    await expect(preview.getByTestId("event-venue")).toContainText("Gray Area");
+    // the poster uses the same placeholder as the head, never Luma's own title
+    await expect(preview.locator(".og-guest-head strong")).toHaveText("Your event's name");
+    await expect(preview.getByRole("heading", { level: 2, name: "Your event's name" })).toBeVisible();
   });
 
   test("a private Luma event says so, with nothing to fill", async ({ page }) => {

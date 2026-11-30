@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Button } from "react-aria-components";
 import { isAddressEqual, zeroAddress, type Address } from "viem";
@@ -55,6 +55,9 @@ export function ShellView({
   children: ReactNode;
 }) {
   const data = event.overview.data;
+  // the browser refused to copy the contract address: show it in full, to copy by hand
+  const [copyFailed, setCopyFailed] = useState(false);
+  useEffect(() => setCopyFailed(false), [address]);
   const tabs = organiserTabs(address);
   const current = tabs.find((tab) => tab.href.split("?")[0] === pathname)?.href ?? tabs[0]!.href;
   const back = (
@@ -221,13 +224,18 @@ export function ShellView({
           <div className="og-head-row">
             <span className="og-addr" title="The event's own contract: it holds the deposits. Not a wallet.">
               <span className="og-note mr-1.5 font-sans">Event contract</span>
-              {shortHex(address)}
-              <CopyButton value={address} label="Copy contract address" />
+              {copyFailed ? <span className="kb-select">{address}</span> : shortHex(address)}
+              <CopyButton value={address} label="Copy contract address" onFailed={() => setCopyFailed(true)} />
             </span>
             <Link href={paths.event.getHref(address)} className="kb-link kb-tap text-sm" target="_blank" rel="noopener">
               Guest page ↗
             </Link>
           </div>
+          {copyFailed && (
+            <p role="status" className="og-note">
+              Could not copy. Press and hold the address to copy.
+            </p>
+          )}
         </div>
         <div className="og-nav-scroll">
           <SegmentedNav items={tabs} current={current} label="Organiser" />

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { EventScreen } from "@/features/event";
-import { eventCardMetadata } from "@/features/event/operations/openGraph";
+import { eventCardMetadata, GENERIC_EVENT_CARD } from "@/features/event/operations/openGraph";
 import { serverEventCard } from "@/features/event/operations/serverEventCard";
 
 import { cleanEventParam, decodeParam } from "@/lib/eventParam";
@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: { params: { contract: string 
   return eventCardMetadata(await serverEventCard(contract), contract);
 }
 
-export default function EventPage({
+export default async function EventPage({
   params,
   searchParams,
 }: {
@@ -26,5 +26,8 @@ export default function EventPage({
   const contract = cleanEventParam(params.contract);
   // a link copied with a trailing space or full stop opens the event, under its clean address
   if (contract !== decodeParam(params.contract)) redirect(paths.event.getHref(contract, from));
-  return <EventScreen contract={contract} from={from} />;
+  // the event's name, date and deposit in the first HTML (the same cached read as the link card's): a guest on slow
+  // wifi sees them while the wallet code loads; a refused or unread event gets nothing, and the page says why later
+  const card = await serverEventCard(contract);
+  return <EventScreen contract={contract} from={from} initial={card === GENERIC_EVENT_CARD ? undefined : card} />;
 }

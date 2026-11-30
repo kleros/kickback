@@ -719,7 +719,8 @@
   overflow-wrap: anywhere;
 }
 .ed-more {
-  margin-top: 8px;
+  /* 12px: room for the phone tap area (kb-tap) above it without covering the last line */
+  margin-top: 12px;
   align-self: flex-start;
 }
 .ed-hosts,
@@ -794,6 +795,13 @@
 }
 .ed-venue h3 {
   font-weight: 600;
+}
+.ed-venue-name {
+  overflow-wrap: anywhere;
+}
+/* the venue's name sits close to its address, like one block */
+.ed-venue .ed-venue-name + p {
+  margin-top: -8px;
 }
 .ed-venue .kb-btn {
   align-self: flex-start;

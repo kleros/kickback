@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { visibleLink, type EventDetailsData, type RegistrationPreview } from "@/lib/event-details";
 import type { LumaDetails } from "@/lib/luma";
+import { isLumaEventUrl } from "@/lib/luma";
 import { publicLuma, useLumaDetails } from "@/lib/useLumaDetails";
 
 import type { KickbackEvent } from "../api/useEvent";
@@ -53,6 +54,7 @@ export function detailsModel(event: KickbackEvent, luma: LumaDetails | null) {
         : eventDateText(event.eventStart, event.clock),
       venue: luma.venue,
       hosts: luma.hosts,
+      moreHosts: luma.moreHosts,
     },
     description: luma.description,
     links: [],
@@ -63,7 +65,10 @@ export function detailsModel(event: KickbackEvent, luma: LumaDetails | null) {
 
 export function useEventDetails(event: KickbackEvent) {
   const link = visibleLink(event.lumaUrl)?.href ?? null;
-  const luma = publicLuma(useLumaDetails(link).data);
+  const query = useLumaDetails(link);
+  const luma = publicLuma(query.data);
+  // Luma's details are on their way: the poster's place is kept above the Luma card, so it is not pushed away later
+  const pendingPoster = isLumaEventUrl(link) && query.isPending && query.fetchStatus !== "idle";
   const model = useMemo(() => detailsModel(event, luma), [event, luma]);
   const tint = contractTint(event.contract);
   useEffect(() => {
@@ -76,5 +81,5 @@ export function useEventDetails(event: KickbackEvent) {
   // the poster's panel takes the cover's colour once the cover has loaded (no extra download for it)
   const [coverTint, setCoverTint] = useState<string | null>(null);
   const onCoverLoad = useCallback((image: HTMLImageElement) => setCoverTint(imageColour(image)), []);
-  return { ...model, tint: (model.coverUrl && coverTint) || tint, onCoverLoad };
+  return { ...model, tint: (model.coverUrl && coverTint) || tint, onCoverLoad, pendingPoster };
 }

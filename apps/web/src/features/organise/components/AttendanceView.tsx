@@ -21,6 +21,7 @@ import { ConfirmDialog, CSV_ERROR, ErrorLine, FilePick, Figures, Locked, TxLink 
 import { useEventRecord } from "../hooks/useEventRecord";
 import { useLumaBook } from "../hooks/useLumaBook";
 import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
+import { guestMatcher } from "../model/guestSearch";
 import { settledWhy } from "../model/guestStatus";
 import { forgetCheckin, readCheckin, readTicks, writeCheckin, writeTicks } from "../model/lumaBook";
 import { hasWalletColumn, matchLuma } from "../model/lumaMatch";
@@ -47,6 +48,9 @@ export function AttendanceScreen() {
   const [err, setErr] = useState<{ text: string; at: number } | null>(null);
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [confirm, setConfirm] = useState<"close" | "save" | null>(null);
+  // finding one guest to tick or add among many on a phone: a search and a filter on the rows shown
+  const [search, setSearch] = useState("");
+  const [onlyOpen, setOnlyOpen] = useState(false);
   const emptyId = useId();
   const addId = useId();
   const data = event.overview.data;
@@ -63,6 +67,9 @@ export function AttendanceScreen() {
   useEffect(() => {
     setErr(null);
     setConfirm(null);
+    // a search belongs to the wallet that typed it: dropped on Disconnect or an account switch
+    setSearch("");
+    setOnlyOpen(false);
     const load = () => {
       const saved = owner ? readCheckin(contract, owner) : null;
       setCsv(saved ? { name: saved.name, text: saved.text, at: saved.at } : null);
@@ -410,6 +417,11 @@ export function AttendanceScreen() {
     );
   };
 
+  // only the rows shown are filtered: the counts, ticks and buttons always cover every guest
+  const matches = guestMatcher(search);
+  const shown = booked.filter(
+    (w) => matches(w, luma.names[w.toLowerCase()]) && (!onlyOpen || (!isOn(w) && !inCase.has(w.toLowerCase()))),
+  );
   // the same figure as the Payout tab and the contract's release: open cases and waiting challenges take a share
   const projected = projectedShare(info, data.challenges, toAdd);
   const counted = projected.waiting + info.openCases;
@@ -642,6 +654,22 @@ export function AttendanceScreen() {
           },
         ]}
       />
+      {booked.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <input
+            className="og-input"
+            type="search"
+            placeholder={Object.keys(luma.names).length > 0 ? "Search name, email or wallet" : "Search wallet"}
+            aria-label="Search guests"
+            value={search}
+            onChange={(e) => setSearch(e.currentTarget.value)}
+          />
+          <label className="og-filter self-start" data-testid="attendance-only-open">
+            <input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.currentTarget.checked)} />
+            <span>{listed ? "Show only guests not on the list" : "Show only guests not ticked"}</span>
+          </label>
+        </div>
+      )}
       <div className="og-table" role="table" aria-label="Guests with deposits">
         <div className="og-thead" role="row">
           <span>Guest</span>
@@ -650,7 +678,7 @@ export function AttendanceScreen() {
           <span>Status</span>
           <span className="text-right">Came</span>
         </div>
-        {booked.map((w) => {
+        {shown.map((w) => {
           const on = already.has(w.toLowerCase());
           const withKleros = !on && inCase.has(w.toLowerCase());
           // a challenge still waiting for the organiser's answer
@@ -723,6 +751,15 @@ export function AttendanceScreen() {
             </div>
           );
         })}
+        {shown.length === 0 && (search.trim() || onlyOpen) && (
+          <p className="og-note py-3" data-testid="attendance-no-match">
+            {search.trim()
+              ? `No guest matches “${search.trim()}”${onlyOpen ? (listed ? " among those not on the list" : " among those not ticked") : ""}.`
+              : listed
+                ? `Every guest is on the list${inCase.size > 0 ? " or with Kleros" : ""}.`
+                : `Every guest is ticked${inCase.size > 0 ? " or with Kleros" : ""}.`}
+          </p>
+        )}
       </div>
       {canReset && (
         <Button

@@ -80,6 +80,27 @@ export function useOrganiserEventSource(address: Address) {
     // the snapshot is behind the chain: read it again, so no tab mixes the old event with the new organiser
     if (ownerChanged) void queries.invalidateQueries({ queryKey: organiserKey(address), exact: true });
   }, [ownerChanged, liveOwner, address, queries]);
+  // the number of deposits held, re-read on every block (one cheap read): a walk-in's deposit shows in the Guests
+  // list and its count within a block, not at the next 15 s read of the whole event
+  const liveStakers = useQuery({
+    queryKey: [...organiserKey(address), "stakers", block?.toString() ?? "latest"],
+    enabled: client !== undefined && isEventAddress(address) && !!data && block !== undefined,
+    staleTime: STALE_TIME.immutable,
+    placeholderData: keepPreviousData,
+    retry: false,
+    queryFn: () =>
+      client!.readContract({
+        address,
+        abi: presenceEventAbi,
+        functionName: "stakerCount",
+        blockNumber: block,
+      }) as Promise<bigint>,
+  }).data;
+  // stakerCount counts the wallets whose deposit is held (status 1): the snapshot's booked list
+  const stakersChanged = !!data && liveStakers !== undefined && Number(liveStakers) !== data.booked.length;
+  useEffect(() => {
+    if (stakersChanged) void queries.invalidateQueries({ queryKey: organiserKey(address), exact: true });
+  }, [stakersChanged, liveStakers, address, queries]);
   const isOwner = !!account && !!data && isAddressEqual(account, liveOwner ?? data.event.owner);
   // a late challenge still inside its answer time holds up the release: the pill says so
   const phase = data

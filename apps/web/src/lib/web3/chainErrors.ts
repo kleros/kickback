@@ -6,8 +6,13 @@ const chain = (error: unknown) => {
   return out;
 };
 
-/** wallet_switchEthereumChain's "unknown chain" code, wherever viem nested it. */
-export const isUnknownChain = (error: unknown): boolean => chain(error).some((e) => e.code === 4902);
+/**
+ * wallet_switchEthereumChain's "unknown chain" code, wherever viem nested it. wagmi's injected connector wraps every
+ * switch failure other than a decline in viem's SwitchChainError, whose own code is also 4902, so only a 4902 from the
+ * wallet itself counts (wagmi already adds the chain on a real 4902 from an injected wallet).
+ */
+export const isUnknownChain = (error: unknown): boolean =>
+  chain(error).some((e) => e.code === 4902 && e.name !== "SwitchChainError");
 
 /** The person declined in the wallet (EIP-1193 4001), wherever viem nested it. */
 export const isRejected = (error: unknown): boolean =>

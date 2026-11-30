@@ -313,7 +313,7 @@ export function GuestCheck({
         const status = await liveStatus(staker);
         if (latest.current !== value) return;
         setChecked({ wallet: staker, viaTx: true, live: status });
-        void queries.invalidateQueries({ queryKey: organiserKey(contract) });
+        void queries.invalidateQueries({ queryKey: organiserKey(contract), exact: true });
       } catch (e) {
         if (latest.current === value)
           setResult(
@@ -369,6 +369,11 @@ export function GuestCheck({
             text: "This is another Kickback event's contract, not a guest's wallet. Ask the guest for the link from “Copy deposit link”, or paste the Ethereum address Luma verified.",
           });
         setChecked({ wallet, viaTx: false, live: status });
+        // the live read is ahead of the list (a deposit it does not have yet, or a status that moved on): read the
+        // list again now, so it never says the guest is not there right under "Deposit found"
+        const listed = guests.find((g) => g.wallet.toLowerCase() === wallet.toLowerCase())?.status ?? 0;
+        if (status !== undefined && status !== listed)
+          void queries.invalidateQueries({ queryKey: organiserKey(contract), exact: true });
       } catch {
         // the network did not answer: the list read a few seconds ago still counts
         if (latest.current === value) setChecked({ wallet, viaTx: false });

@@ -47,6 +47,8 @@ export interface EventDetailsData {
   /** The venue as Luma shows it (public Luma events only). */
   venue?: LumaVenue | null;
   hosts: EventHost[];
+  /** Hosts beyond those shown, as "+N more". */
+  moreHosts?: number;
   /** The registration page. */
   link: string | null;
 }

@@ -28,6 +28,14 @@ export const CopyIcon = ({ size = 16, ...props }: IconProps) => (
   </svg>
 );
 
+/** A cross in a circle: a copy the browser refused. */
+export const CrossIcon = ({ size = 16, ...props }: IconProps) => (
+  <svg {...base(size)} {...props}>
+    <circle cx="12" cy="12" r="8" />
+    <path d="M9.5 9.5l5 5M14.5 9.5l-5 5" />
+  </svg>
+);
+
 export const ExternalIcon = ({ size = 16, ...props }: IconProps) => (
   <svg {...base(size)} {...props}>
     <path d="M14 5h5v5M19 5l-8 8M17 14v3.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 5 17.5v-9A1.5 1.5 0 0 1 6.5 7H10" />

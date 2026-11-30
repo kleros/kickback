@@ -27,6 +27,7 @@ it("shows one picture of the event: Luma's social card only when there is no cov
     social: "/api/preview/image?url=social",
     description: [],
     hosts: [],
+    moreHosts: 0,
     venue: null,
   };
   expect(detailsModel(event, luma).preview?.image).toBeNull();

@@ -41,6 +41,33 @@ describe("txLinks", () => {
   });
 });
 
+describe("txLinks: a payment to another address", () => {
+  it("names the address a refund or payout went to when it is not the guest's wallet", () => {
+    const guest = "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc";
+    const other = "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f";
+    const rec = {
+      deposit: { tx: tx(1), block: 1n, amount: 1n },
+      payments: [
+        { tx: tx(2), block: 5n, amount: 1n, to: other, eth: true, kind: "refund" },
+        {
+          tx: tx(3),
+          block: 6n,
+          amount: 1n,
+          to: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          eth: true,
+          kind: "payout",
+        },
+      ],
+      klerosFees: [],
+      failed: [],
+    } as unknown as WalletRecord;
+    const links = txLinks(rec, guest);
+    expect(links.map((l) => l.label)).toEqual(["Deposit", "Refund to 0x2361…1E8f", "Payout"]);
+    expect(links[1]?.title).toBe(other);
+    expect(links[2]?.title).toBeUndefined();
+  });
+});
+
 describe("txLinks: every step is linked", () => {
   it("links a refused turn-away refund, and a guest who joined the list themselves", () => {
     const turned = {

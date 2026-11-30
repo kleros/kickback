@@ -164,7 +164,14 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
     token !== undefined,
   );
   const mine = address ? deposits.data?.byWallet.get(address.toLowerCase()) : undefined;
-  const depositedAt = useBlockTime(mine?.block);
+  const depositedRead = useBlockTime(mine?.block);
+  // the deposit's date, kept for its transaction while the logs (and with them the block time) are read again
+  const lastDepositedAt = useRef<{ tx?: string; at?: number }>({});
+  if (mine?.txHash && depositedRead.data !== undefined)
+    lastDepositedAt.current = { tx: mine.txHash.toLowerCase(), at: depositedRead.data };
+  const depositedAt =
+    depositedRead.data ??
+    (mine?.txHash && lastDepositedAt.current.tx === mine.txHash.toLowerCase() ? lastDepositedAt.current.at : undefined);
   const money = useGuestMoney(event.contract, token, event.depositAmount, event.challengeDeposit);
   // per wallet: another wallet's send in this browser does not hold up this one
   const busy = useSendBusy(address);
@@ -243,9 +250,10 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
       ? mine
         ? {
             paidTx: mine.paid?.tx,
+            paidTo: mine.paid?.to,
             txHash: mine.txHash,
             challengeTx: mine.challengeTx,
-            at: depositedAt.data,
+            at: depositedAt,
             refundedAt: mine.refundedBlock === undefined ? undefined : refundedAt.data,
             refusedTx: mine.refused?.tx,
             refusedAt: mine.refused === undefined ? undefined : refusedAt.data,

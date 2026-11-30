@@ -25,9 +25,11 @@ export interface LumaHost {
   avatar: string | null;
 }
 export interface LumaVenue {
+  /** The venue's name as Luma titles it (e.g. "Gray Area"), only when the address is public. */
+  title: string | null;
   /** The full address (public on Luma), only the area (Luma shows the address to registered guests only), or "Online". */
   place: string;
-  /** What the map searches for: coordinates or the address, only when Luma shows the address to everyone. */
+  /** What the map searches for: the named place, or coordinates when there is no usable text; only when Luma shows the address to everyone. */
   mapQuery: string | null;
   online: boolean;
   /** Luma shows the exact address to registered guests only: the place is the area. */
@@ -44,6 +46,8 @@ export interface LumaDetails {
   social: string | null;
   description: LumaBlock[];
   hosts: LumaHost[];
+  /** Named hosts beyond the first LUMA_LIMITS.hosts, shown as "+N more". */
+  moreHosts: number;
   venue: LumaVenue | null;
 }
 export type LumaResult = { visibility: "public"; details: LumaDetails } | { visibility: "private" };
@@ -199,23 +203,36 @@ export function parseDescription(doc: unknown): LumaBlock[] {
 }
 
 function parseVenue(event: Record<string, unknown>): LumaVenue | null {
-  if (event.location_type === "online") return { place: "Online", mapQuery: null, online: true, guestsOnly: false };
+  if (event.location_type === "online")
+    return { title: null, place: "Online", mapQuery: null, online: true, guestsOnly: false };
   const geo = isObject(event.geo_address_info) ? event.geo_address_info : null;
   if (!geo) return null;
   if (event.geo_address_visibility === "public") {
-    const place = cleanLine(geo.full_address, 200) ?? cleanLine(geo.address, 200) ?? cleanLine(geo.city_state, 200);
+    const name = cleanLine(geo.address, 120);
+    const full = cleanLine(geo.full_address, 200);
+    const place = full ?? name ?? cleanLine(geo.city_state, 200);
     if (!place) return null;
+    // the venue's name, unless the address already starts with it
+    const norm = (t: string) =>
+      t
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, " ")
+        .trim();
+    const title = name && full && !norm(full).startsWith(norm(name)) ? name : null;
+    const named = title ? `${title}, ${place}` : place;
+    const text = named.length <= 200 ? named : place;
     const c = isObject(event.coordinate) ? event.coordinate : null;
     const lat = typeof c?.latitude === "number" ? c.latitude : NaN;
     const lng = typeof c?.longitude === "number" ? c.longitude : NaN;
     const coordinates = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
-    return { place, mapQuery: coordinates ? `${lat},${lng}` : place, online: false, guestsOnly: false };
+    // Maps searches the named place (a place card), coordinates only when there is no usable text
+    return { title, place, mapQuery: text || (coordinates ? `${lat},${lng}` : null), online: false, guestsOnly: false };
   }
   // the exact address is for registered guests: only the area, never the coordinates Luma still sends
   const city = cleanLine(geo.city_state, 120) ?? cleanLine(geo.city, 120);
   const sub = cleanLine(geo.sublocality, 80);
   const place = [sub && (!city || !city.includes(sub)) ? sub : null, city].filter(Boolean).join(", ");
-  return place ? { place, mapQuery: null, online: false, guestsOnly: true } : null;
+  return place ? { title: null, place, mapQuery: null, online: false, guestsOnly: true } : null;
 }
 
 /**
@@ -229,11 +246,14 @@ export function parseLuma(json: unknown): LumaResult {
   const event = data.event as Record<string, unknown>;
   if (event.visibility !== "public") return { visibility: "private" };
   const hosts: LumaHost[] = [];
-  for (const host of Array.isArray(data.hosts) ? data.hosts.slice(0, 50) : []) {
-    if (hosts.length >= LUMA_LIMITS.hosts) break;
+  let moreHosts = 0;
+  for (const host of Array.isArray(data.hosts) ? data.hosts.slice(0, 500) : []) {
     if (!isObject(host)) continue;
     const name = cleanLine(host.name, 80) ?? cleanLine([host.first_name, host.last_name].filter(Boolean).join(" "), 80);
-    if (name) hosts.push({ name, avatar: lumaImage(host.avatar_url) });
+    if (!name) continue;
+    // the first few as chips, the rest counted ("+4 more"), never dropped silently
+    if (hosts.length < LUMA_LIMITS.hosts) hosts.push({ name, avatar: lumaImage(host.avatar_url) });
+    else moreHosts++;
   }
   return {
     visibility: "public",
@@ -246,6 +266,7 @@ export function parseLuma(json: unknown): LumaResult {
       social: lumaImage(event.social_image_url),
       description: parseDescription(data.description_mirror),
       hosts,
+      moreHosts,
       venue: parseVenue(event),
     },
   };
@@ -316,15 +337,20 @@ export function readLumaResult(data: unknown): LumaResult {
       description.push({ kind: b.kind, content, ...(b.kind === "li" && b.ordered === true ? { ordered: true } : {}) });
   }
   const hosts: LumaHost[] = [];
-  for (const h of Array.isArray(d.hosts) ? d.hosts.slice(0, LUMA_LIMITS.hosts) : []) {
+  let moreHosts = typeof d.moreHosts === "number" && Number.isInteger(d.moreHosts) && d.moreHosts > 0 ? d.moreHosts : 0;
+  for (const h of Array.isArray(d.hosts) ? d.hosts.slice(0, 500) : []) {
     const name = isObject(h) ? cleanLine(h.name, 80) : null;
-    if (name && isObject(h)) hosts.push({ name, avatar: proxied(h.avatar) });
+    if (!name || !isObject(h)) continue;
+    if (hosts.length < LUMA_LIMITS.hosts) hosts.push({ name, avatar: proxied(h.avatar) });
+    else moreHosts++;
   }
+  moreHosts = Math.min(moreHosts, 500);
   const v = isObject(d.venue) ? d.venue : null;
   const place = v ? cleanLine(v.place, 200) : null;
   const venue: LumaVenue | null =
     v && place
       ? {
+          title: v.online !== true && v.guestsOnly !== true ? cleanLine(v.title, 120) : null,
           place,
           online: v.online === true,
           guestsOnly: v.guestsOnly === true,
@@ -343,6 +369,7 @@ export function readLumaResult(data: unknown): LumaResult {
       social: proxied(d.social),
       description,
       hosts,
+      moreHosts,
       venue,
     },
   };
@@ -351,12 +378,18 @@ export function readLumaResult(data: unknown): LumaResult {
 /** A Luma event page link the details can be read for. */
 export const isLumaEventUrl = (url: string | null | undefined): url is string => !!url && LUMA_URL.test(url);
 
+/**
+ * How long the browser waits for /api/luma. The server's own cap covers only Luma; this one also covers a cold
+ * start and a slow phone network, and the details load under the deposit card, so a late answer is still shown.
+ */
+export const LUMA_CLIENT_TIMEOUT_MS = 15_000;
+
 export async function fetchLumaDetails(
   url: string,
   fetcher: typeof globalThis.fetch = globalThis.fetch,
   signal?: AbortSignal,
 ): Promise<LumaResult> {
-  const timeout = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(5000) : undefined;
+  const timeout = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(LUMA_CLIENT_TIMEOUT_MS) : undefined;
   const signals = [signal, timeout].filter((s): s is AbortSignal => !!s);
   const response = await fetcher(`/api/luma?url=${encodeURIComponent(url)}`, {
     signal: signals.length > 1 && "any" in AbortSignal ? AbortSignal.any(signals) : signals[0],

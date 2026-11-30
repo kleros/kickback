@@ -14,6 +14,7 @@ const luma: LumaDetails = {
   social: null,
   description: [],
   hosts: [],
+  moreHosts: 0,
   venue: null,
 };
 const form: FillForm = { name: "", start: "2026-12-07T18:00", end: "2026-12-07T22:00", zone: "UTC", datesTyped: "" };

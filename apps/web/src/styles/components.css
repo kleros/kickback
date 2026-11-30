@@ -661,3 +661,16 @@ body {
   padding-block: 4px;
   gap: 6px;
 }
+
+/* a copy the browser refused: the icon turns into a cross in the danger colour */
+.kb-icon-btn[data-failed] {
+  color: var(--kb-err);
+}
+
+/* text to copy by hand after a refused copy: one press selects all of it */
+.kb-select {
+  user-select: all;
+  -webkit-user-select: all;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

@@ -42,12 +42,15 @@ describe("parseLuma", () => {
       // no name: first and last name; a picture off Luma's CDN is dropped
       { name: "Wei Wei", avatar: null },
     ]);
+    // the venue's name as Luma titles it, and a Maps search for the named place (a place card, not a bare pin)
     expect(d.venue).toEqual({
+      title: "Gray Area",
       place: "2665 Mission St, San Francisco, CA 94110, USA",
-      mapQuery: "37.7545,-122.4189",
+      mapQuery: "Gray Area, 2665 Mission St, San Francisco, CA 94110, USA",
       online: false,
       guestsOnly: false,
     });
+    expect(d.moreHosts).toBe(0);
     expect(d.description).toEqual([
       {
         kind: "p",
@@ -69,6 +72,7 @@ describe("parseLuma", () => {
   it("shows only the area when Luma keeps the address for registered guests, never the coordinates", () => {
     const d = details(lumaPublicNoGeo);
     expect(d.venue).toEqual({
+      title: null,
       place: "Mission District, San Francisco, CA",
       mapQuery: null,
       online: false,
@@ -78,14 +82,70 @@ describe("parseLuma", () => {
     expect(JSON.stringify(d)).not.toContain("-122.4114");
   });
 
-  it("uses the address as the map search when the coordinates are missing", () => {
+  it("searches the named place on the map, with or without coordinates", () => {
     const event = structuredClone(lumaPublicFull);
     (event.data.event as Record<string, unknown>).coordinate = null;
-    expect(details(event).venue?.mapQuery).toBe("2665 Mission St, San Francisco, CA 94110, USA");
+    expect(details(event).venue?.mapQuery).toBe("Gray Area, 2665 Mission St, San Francisco, CA 94110, USA");
+  });
+
+  it("gives no separate venue name when the address already starts with it", () => {
+    const event = structuredClone(lumaPublicFull);
+    const geo = (event.data.event as Record<string, unknown>).geo_address_info as Record<string, unknown>;
+    geo.address = "2665 Mission St";
+    const venue = details(event).venue;
+    expect(venue?.title).toBeNull();
+    expect(venue?.mapQuery).toBe("2665 Mission St, San Francisco, CA 94110, USA");
+  });
+
+  it("searches the address alone when the name and address together are too long", () => {
+    const event = structuredClone(lumaPublicFull);
+    const geo = (event.data.event as Record<string, unknown>).geo_address_info as Record<string, unknown>;
+    geo.address = "The Very Long Venue Name ".repeat(4).trim();
+    geo.full_address = `${"1 Long Street, ".repeat(12)}San Francisco`;
+    const venue = details(event).venue;
+    expect(venue?.title).toBe(geo.address);
+    expect(venue?.mapQuery).toBe(venue?.place);
+  });
+
+  it("counts the hosts beyond the first eight instead of dropping them", () => {
+    const event = structuredClone(lumaPublicFull);
+    (event.data as Record<string, unknown>).hosts = Array.from({ length: 12 }, (_, i) => ({
+      name: `Host number ${i + 1}`,
+    }));
+    const d = details(event);
+    expect(d.hosts).toHaveLength(8);
+    expect(d.moreHosts).toBe(4);
+    // kept through the site's answer, a forged count is not
+    expect(
+      (
+        readLumaResult(JSON.parse(JSON.stringify({ visibility: "public", details: d }))) as LumaResult & {
+          visibility: "public";
+        }
+      ).details.moreHosts,
+    ).toBe(4);
+    for (const bad of [-3, 1.5, "4", null]) {
+      const r = readLumaResult({ visibility: "public", details: { ...d, moreHosts: bad } });
+      if (r.visibility !== "public") throw new Error("expected public");
+      expect(r.details.moreHosts).toBe(0);
+    }
+    // more than eight hosts in the answer itself: the extra ones are counted, not dropped
+    const r = readLumaResult({
+      visibility: "public",
+      details: { ...d, hosts: Array.from({ length: 10 }, (_, i) => ({ name: `H${i}` })), moreHosts: 4 },
+    });
+    if (r.visibility !== "public") throw new Error("expected public");
+    expect(r.details.hosts).toHaveLength(8);
+    expect(r.details.moreHosts).toBe(6);
   });
 
   it("says Online for an online event, with no map", () => {
-    expect(details(lumaOnline).venue).toEqual({ place: "Online", mapQuery: null, online: true, guestsOnly: false });
+    expect(details(lumaOnline).venue).toEqual({
+      title: null,
+      place: "Online",
+      mapQuery: null,
+      online: true,
+      guestsOnly: false,
+    });
   });
 
   it("gives a private event no fields at all", () => {
@@ -114,6 +174,7 @@ describe("parseLuma", () => {
         social: null,
         description: [],
         hosts: [],
+        moreHosts: 0,
         venue: null,
       },
     });
@@ -278,7 +339,7 @@ describe("description helpers", () => {
           { kind: "script", content: [{ text: "x" }] },
           { kind: "p", content: [{ text: "a", href: "javascript:x" }] },
         ],
-        venue: { place: "Somewhere", mapQuery: "1,2", guestsOnly: true },
+        venue: { title: "Forged name", place: "Somewhere", mapQuery: "1,2", guestsOnly: true },
       },
     });
     if (tampered.visibility !== "public") throw new Error("expected public");
@@ -286,7 +347,13 @@ describe("description helpers", () => {
     expect(tampered.details.social).toBeNull();
     expect(tampered.details.hosts).toEqual([{ name: "h", avatar: null }]);
     expect(tampered.details.description).toEqual([{ kind: "p", content: [{ text: "a" }] }]);
-    expect(tampered.details.venue).toEqual({ place: "Somewhere", mapQuery: null, online: false, guestsOnly: true });
+    expect(tampered.details.venue).toEqual({
+      title: null,
+      place: "Somewhere",
+      mapQuery: null,
+      online: false,
+      guestsOnly: true,
+    });
   });
 });
 

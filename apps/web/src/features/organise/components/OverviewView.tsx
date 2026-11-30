@@ -46,6 +46,8 @@ export function OverviewScreen({ court }: { court: string }) {
   const releasedAt = useBlockTime(record.data?.released?.block).data;
   const cancelledAt = useBlockTime(record.data?.cancelled?.block).data;
   const [cancel, setCancel] = useState(false);
+  // the browser refused to copy the guest link: show all of it, to copy by hand
+  const [linkCopyFailed, setLinkCopyFailed] = useState(false);
   // the dialog belongs to the wallet that opened it: close it on Disconnect, an account or a network switch
   const accountKey = event.account?.toLowerCase();
   useEffect(() => setCancel(false), [accountKey, event.onChain]);
@@ -440,9 +442,16 @@ export function OverviewScreen({ court }: { court: string }) {
           <div className="flex flex-col gap-2" data-testid="guest-link">
             <span className="og-label">Guest link</span>
             <div className="og-linkbox">
-              <code title={guestLink}>{guestLink}</code>
-              <CopyButton value={guestLink} label="Copy guest link" />
+              <code title={guestLink} className={linkCopyFailed ? "kb-select" : undefined}>
+                {guestLink}
+              </code>
+              <CopyButton value={guestLink} label="Copy guest link" onFailed={() => setLinkCopyFailed(true)} />
             </div>
+            {linkCopyFailed && (
+              <p role="status" className="og-note">
+                Could not copy. Press and hold the link to copy.
+              </p>
+            )}
           </div>
         )}
         {phase === "Deposits open" && (

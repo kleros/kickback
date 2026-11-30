@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { Button } from "react-aria-components";
 
 import { CopyButton } from "@/components/ui/CopyButton";
@@ -12,6 +14,8 @@ const MARKS = { X: XIcon, LinkedIn: LinkedInIcon, Telegram: TelegramIcon };
 
 export function ShareRow({ text, luma, guestLink }: { text: string; luma: string; guestLink: string }) {
   const share = useShare(text, luma || guestLink);
+  // the browser refused to copy (wallet in-app browsers): show the invite text to copy by hand
+  const [failed, setFailed] = useState(false);
   return (
     <div>
       <p className="receipt-share-label">
@@ -39,8 +43,18 @@ export function ShareRow({ text, luma, guestLink }: { text: string; luma: string
             );
           })
         )}
-        <CopyButton value={text} label="Copy text" />
+        <CopyButton value={text} label="Copy text" onFailed={() => setFailed(true)} />
       </div>
+      {failed && (
+        <>
+          <p role="status" className="og-note">
+            Could not copy. Press and hold the text to copy.
+          </p>
+          <p className="kb-mono kb-select" data-testid="share-text">
+            {text}
+          </p>
+        </>
+      )}
       {share.error && (
         <p role="status" className="og-note">
           {share.error}

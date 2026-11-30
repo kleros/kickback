@@ -6,8 +6,9 @@ export interface WalletDeposits {
   block?: bigint;
   /** The organiser turned the wallet away (Rejected): the deposit went back in full. */
   refundedBlock?: bigint;
-  /** The latest payment out of the event to this wallet (Paid). */
-  paid?: { amount: bigint; block: bigint; tx: Hash; eth: boolean };
+  /** The latest payment out of the event to this wallet (Paid); `to` is where it went (another address for a claim
+   * sent elsewhere, e.g. after the wallet refused ETH). */
+  paid?: { amount: bigint; block: bigint; tx: Hash; eth: boolean; to?: Address };
   /** The wallet's challenge of the list (Challenged): the transaction that paid the Kleros fee. */
   challengeTx?: Hash;
   /** The latest payment to this wallet that it refused (PaymentFailed), until a later payment out to it (Paid). */
@@ -16,7 +17,7 @@ export interface WalletDeposits {
 
 type GuestLog = {
   eventName: string;
-  args: { staker?: Address; account?: Address; amount?: bigint; refunded?: bigint; eth?: boolean };
+  args: { staker?: Address; account?: Address; to?: Address; amount?: bigint; refunded?: bigint; eth?: boolean };
   transactionHash: Hash | null;
   blockNumber: bigint | null;
 };
@@ -53,6 +54,7 @@ export function foldGuestLogs(logs: readonly GuestLog[], token = false) {
         block: log.blockNumber,
         tx: log.transactionHash,
         eth: log.args.eth ?? false,
+        to: log.args.to,
       };
       // the refused money was taken since (a claim, possibly to another address, or a later send)
       if (!token || !log.args.eth) seen.refused = undefined;

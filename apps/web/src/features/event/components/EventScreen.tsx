@@ -27,6 +27,7 @@ import { useDepositState } from "../hooks/useDepositState";
 import { useReceiptShare } from "../hooks/useReceiptShare";
 import { exactUnitsText } from "../model/depositState";
 import { shareExample } from "../model/share";
+import type { EventCard } from "../operations/openGraph";
 
 const COURT = courtName(DEFAULT_CHAIN_ID);
 
@@ -153,7 +154,7 @@ function LoadedEvent({ event, from, offline }: { event: KickbackEvent; from?: st
   );
 }
 
-export function EventScreen({ contract, from }: { contract: string; from?: string }) {
+export function EventScreen({ contract, from, initial }: { contract: string; from?: string; initial?: EventCard }) {
   const event = useEvent(contract);
 
   // once the event has loaded, a failed refresh keeps it (and a deposit that is confirming) on screen with a note:
@@ -167,5 +168,5 @@ export function EventScreen({ contract, from }: { contract: string; from?: strin
         <p className="text-kb-text-2">The network did not answer. Reload the page to try again.</p>
       </div>
     );
-  return <TicketSkeleton />;
+  return <TicketSkeleton card={initial} />;
 }

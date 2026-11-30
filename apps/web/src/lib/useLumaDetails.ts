@@ -16,6 +16,7 @@ export function useLumaDetails(url: string | null | undefined) {
     staleTime: 5 * 60_000,
     gcTime: 30 * 60_000,
     retry: 1,
+    retryDelay: 2000,
     refetchOnWindowFocus: false,
   });
 }

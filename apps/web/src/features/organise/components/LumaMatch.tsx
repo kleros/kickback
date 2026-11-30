@@ -5,11 +5,16 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "react-aria-components";
 
 import { CopyTextButton } from "@/components/ui/CopyButton";
+import { Disclosure } from "@/components/ui/Disclosure";
 
 import { CSV_ERROR, ErrorLine, FilePick } from "./parts";
+import { guestMatcher } from "../model/guestSearch";
 import { forgetLuma, forgetNames, readExport, writeExport } from "../model/lumaBook";
 import { hasWalletColumn, matchLuma, type LumaMatchRow } from "../model/lumaMatch";
 import { shortHex, when } from "../model/view";
+
+/** An export up to this many requests shows its rows open; a longer one starts closed. */
+const LUMA_ROWS_OPEN = 10;
 
 const MATCH_TEXT = {
   deposit: "Deposit found",
@@ -33,6 +38,7 @@ export function LumaMatch({
   beforeEnd = false,
   canTurnAway = false,
   hasNames = false,
+  search = "",
 }: {
   /** The event: the last export loaded for it is kept in this browser. */
   contract?: string;
@@ -53,6 +59,8 @@ export function LumaMatch({
   canTurnAway?: boolean;
   /** Names are kept for this event in this browser (from this export, or from the Attendance tab's check-in list). */
   hasNames?: boolean;
+  /** The Guests tab's search: the Luma requests are filtered by it too (name, email or wallet). */
+  search?: string;
   /** Called with the parsed rows, so names can be shown next to wallets on this device. */
   onRows?: (rows: readonly LumaMatchRow[]) => void;
 }) {
@@ -113,11 +121,86 @@ export function LumaMatch({
       .slice(0, SHOWN)
       .map((w) => shortHex(w))
       .join(", ") + (notOnLuma.length > SHOWN ? ` and ${notOnLuma.length - SHOWN} more` : "");
+  // the requests that still need something done on Luma; everything else waits in the full list
+  const needsAction = (r: LumaMatchRow) =>
+    cancelledEarly
+      ? lumaNow(r) !== "declined"
+      : !ended &&
+        (toApprove.includes(r) ||
+          toDecline.includes(r) ||
+          dups.includes(r) ||
+          awayOpen.includes(r) ||
+          wronglyIn.includes(r));
+  const matches = guestMatcher(search);
+  const searching = !!search.trim();
+  const shownRows = rows?.filter((r) => matches(r.wallet, r)) ?? [];
+  const actionRows = shownRows.filter(needsAction);
   const hadNote = [
     hadAway > 0 && `${hadAway} turned away and refunded`,
     hadBack > 0 &&
       `${hadBack} refunded${closed === "cancelled" ? " after the cancellation" : closed === "missed" ? " after the deadline was missed" : ""}`,
   ].filter(Boolean);
+  const lumaRow = (r: LumaMatchRow, i: number, testId: string) => (
+    <div key={`${r.wallet ?? "none"}-${i}`} className="og-row" data-testid={testId} data-match={r.match}>
+      <div className="og-row-main">
+        <span className="og-cell-lname" title={r.email}>
+          <bdi>{r.name}</bdi>
+        </span>
+        <span
+          className="og-mono og-cell-hide og-cell-lwallet"
+          title={r.wallet ?? undefined}
+          data-empty={r.wallet ? undefined : ""}
+        >
+          {r.wallet ? shortHex(r.wallet) : "—"}
+        </span>
+        <span className="og-cell-luma" data-luma={lumaNow(r)}>
+          <span className="og-only-phone">Luma: </span>
+          {markedHere(r)
+            ? "Approved (marked here)"
+            : r.luma === "pending"
+              ? "Pending"
+              : r.luma === "approved"
+                ? "Approved"
+                : "Declined"}
+        </span>
+        <span className="og-cell-status">
+          <span
+            className="og-dot"
+            // once the event is over nothing is left to fix: no red or amber dot for a row without a deposit
+            data-tone={
+              closed && r.match === "deposit"
+                ? "warn"
+                : ended && (r.dupOf || r.match === "none")
+                  ? "end"
+                  : r.dupOf
+                    ? "warn"
+                    : MATCH_TONE[r.match]
+            }
+            aria-hidden
+          />
+          <span>
+            {r.dupOf
+              ? r.luma === "declined" || ended
+                ? `Same wallet as ${r.dupOf}`
+                : `Same wallet as ${r.dupOf}: decline this one`
+              : closed && r.match === "deposit"
+                ? "Can withdraw deposit"
+                : ended && r.match === "deposit"
+                  ? "Had a deposit"
+                  : MATCH_TEXT[r.match]}
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+  const thead = (
+    <div className="og-thead" role="row">
+      <span>Name</span>
+      <span>Wallet</span>
+      <span>Luma</span>
+      <span>Deposit</span>
+    </div>
+  );
   return (
     <section className="flex flex-col gap-3" data-testid="luma-match">
       <div className="flex flex-col gap-1">
@@ -254,65 +337,31 @@ export function LumaMatch({
               )}
             </>
           )}
-          <div className="og-table is-luma" role="table" aria-label="Luma registrations">
-            <div className="og-thead" role="row">
-              <span>Name</span>
-              <span>Wallet</span>
-              <span>Luma</span>
-              <span>Deposit</span>
-            </div>
-            {rows.map((r, i) => (
-              <div key={`${r.wallet ?? "none"}-${i}`} className="og-row" data-testid="luma-row" data-match={r.match}>
-                <div className="og-row-main">
-                  <span className="og-cell-lname" title={r.email}>
-                    <bdi>{r.name}</bdi>
-                  </span>
-                  <span
-                    className="og-mono og-cell-hide og-cell-lwallet"
-                    title={r.wallet ?? undefined}
-                    data-empty={r.wallet ? undefined : ""}
-                  >
-                    {r.wallet ? shortHex(r.wallet) : "—"}
-                  </span>
-                  <span className="og-cell-luma" data-luma={lumaNow(r)}>
-                    <span className="og-only-phone">Luma: </span>
-                    {markedHere(r)
-                      ? "Approved (marked here)"
-                      : r.luma === "pending"
-                        ? "Pending"
-                        : r.luma === "approved"
-                          ? "Approved"
-                          : "Declined"}
-                  </span>
-                  <span className="og-cell-status">
-                    <span
-                      className="og-dot"
-                      // once the event is over nothing is left to fix: no red or amber dot for a row without a deposit
-                      data-tone={
-                        closed && r.match === "deposit"
-                          ? "warn"
-                          : ended && (r.dupOf || r.match === "none")
-                            ? "end"
-                            : r.dupOf
-                              ? "warn"
-                              : MATCH_TONE[r.match]
-                      }
-                      aria-hidden
-                    />
-                    <span>
-                      {r.dupOf
-                        ? r.luma === "declined" || ended
-                          ? `Same wallet as ${r.dupOf}`
-                          : `Same wallet as ${r.dupOf}: decline this one`
-                        : closed && r.match === "deposit"
-                          ? "Can withdraw deposit"
-                          : MATCH_TEXT[r.match]}
-                    </span>
-                  </span>
-                </div>
+          {actionRows.length > 0 && (
+            <div className="flex flex-col gap-2" data-testid="luma-action">
+              <h3 className="og-h2">Needs action on Luma</h3>
+              <div className="og-table is-luma" role="table" aria-label="Luma requests that need action">
+                {thead}
+                {actionRows.map((r, i) => lumaRow(r, i, "luma-action-row"))}
               </div>
-            ))}
-          </div>
+            </div>
+          )}
+          {/* the full list starts closed when it is long or the event is over, so Check a guest, the search and the
+              deposits list stay near the top; a search opens it on the matching requests */}
+          <Disclosure
+            title={rows.length === 1 ? "Show the Luma request" : `Show all ${rows.length} Luma requests`}
+            defaultOpen={rows.length <= LUMA_ROWS_OPEN && !ended}
+            forceOpen={searching}
+            className="og-luma-rows"
+          >
+            <div className="og-table is-luma" role="table" aria-label="Luma registrations">
+              {thead}
+              {shownRows.map((r, i) => lumaRow(r, i, "luma-row"))}
+            </div>
+            {searching && shownRows.length === 0 && (
+              <p className="og-note py-3">No Luma request matches “{search.trim()}”.</p>
+            )}
+          </Disclosure>
         </div>
       )}
     </section>

@@ -146,20 +146,6 @@ export function PayoutScreen() {
         : `a share is held for each of the ${ruledCount} ruled cases until each is settled`) +
       (deciding === 0 && ruledRises ? rise : "");
   const heldParts = info.openCases > 0 ? [decidingText, ruledText] : [];
-  // after the release: what each held share still waits for (the jurors, or someone to settle a ruled case)
-  const caseCount = (n: number) => (n === 1 ? "1 case" : `${n} cases`);
-  const heldUntil =
-    info.openCases === 0
-      ? ""
-      : ruledCount === 0
-        ? info.openCases === 1
-          ? " A share is held for the Kleros case until it is decided and settled."
-          : " A share is held for each Kleros case until it is decided and settled."
-        : deciding === 0
-          ? ruledCount === 1
-            ? " A share is held for the ruled Kleros case until someone settles it."
-            : ` A share is held for each of the ${ruledCount} ruled Kleros cases until someone settles it.`
-          : ` A share is held for each open Kleros case: for the ${caseCount(deciding)} still with the jurors until Kleros decides, and for the ${caseCount(ruledCount)} already ruled until someone settles ${ruledCount === 1 ? "it" : "them"}.`;
   // before the release: nothing is held yet, a share will be for each case still open then
   const heldAtRelease =
     info.openCases === 0
@@ -252,7 +238,7 @@ export function PayoutScreen() {
       refused > 0
         ? kind === "refund"
           ? ` ${refused === 1 ? "1 guest's wallet refused its refund; it" : `${refused} guests' wallets refused their refunds; these`} can still be withdrawn on the guest page.`
-          : ` ${refused === 1 ? "1 attendee's wallet refused its payment; it is" : `${refused} attendees' wallets refused their payments; these are`} kept for them on the guest page, where they can send it to another address.`
+          : ` ${refused === 1 ? "1 attendee's wallet refused its payment; it is" : `${refused} attendees' wallets refused their payments; these are`} kept for them on the guest page, where they can send ${refused === 1 ? "it" : "them"} to another address.`
         : "";
     return head + already + refusedText;
   };
@@ -401,8 +387,20 @@ export function PayoutScreen() {
                     <li key={`${p.tx}-${wallet}`} title={wallet} data-testid="refund-row">
                       {namePrefix(wallet)}
                       <span className="og-mono og-nowrap">{shortHex(wallet)}</span> ·{" "}
-                      {p.amount === info.depositAmount ? exactAssetText(p.amount, info) : fmt(p.amount)}
-                      {refundVia(p) ? ` · ${refundVia(p)}` : ""} · <TxLink tx={p.tx} />
+                      <span className="og-nowrap kb-num">
+                        {p.amount === info.depositAmount ? exactAssetText(p.amount, info) : fmt(p.amount)}
+                      </span>
+                      {refundVia(p) ? ` · ${refundVia(p)}` : ""}
+                      {p.to.toLowerCase() !== wallet.toLowerCase() ? (
+                        <>
+                          {" "}
+                          to{" "}
+                          <span className="og-mono og-nowrap" title={p.to}>
+                            {shortHex(p.to)}
+                          </span>
+                        </>
+                      ) : null}{" "}
+                      · <TxLink tx={p.tx} />
                     </li>
                   ))}
                 </ul>
@@ -509,7 +507,8 @@ export function PayoutScreen() {
                   [
                     stillOpen.length &&
                       `${stillOpen.length} ${event.isOwner ? "waiting for you" : "waiting for the organiser"}`,
-                    disputed.length && `${disputed.length} with Kleros`,
+                    disputed.length - ruledCases.length > 0 && `${disputed.length - ruledCases.length} with Kleros`,
+                    ruledCases.length > 0 && `${ruledCases.length} ruled, ready to settle`,
                     info.phase === 1 && expired.length && `${expired.length} to be added`,
                   ]
                     .filter(Boolean)
@@ -924,6 +923,7 @@ export function PayoutScreen() {
                   info.openCases,
                   heldSplitCount(record.data),
                   cameRuled,
+                  lostRuled,
                 )}
               </p>
               {info.openCases > 0 && rising > 0 && data.unpaid.length > 0 && shareIfSettled === undefined && (
@@ -938,7 +938,8 @@ export function PayoutScreen() {
                     {data.unpaid.map((u) => (
                       <li key={u.wallet} title={u.wallet}>
                         {namePrefix(u.wallet)}
-                        <span className="og-mono og-nowrap">{shortHex(u.wallet)}</span> · {fmt(u.owed)}
+                        <span className="og-mono og-nowrap">{shortHex(u.wallet)}</span> ·{" "}
+                        <span className="og-nowrap kb-num">{fmt(u.owed)}</span>
                         {u.partlyPaid ? " (the rest of their share)" : ""}
                       </li>
                     ))}
@@ -990,11 +991,11 @@ export function PayoutScreen() {
               ) : (
                 <p className="og-note" data-testid="nothing-left">
                   Nothing is left to send.
-                  {data.refused.length > 0 &&
-                    (data.refused.length === 1
-                      ? " One attendee's wallet refused its payment. It is kept for them on the guest page, where they can send it to another address."
-                      : ` ${data.refused.length} attendees' wallets refused their payments. These are kept for them on the guest page, where they can send them to another address.`)}
-                  {heldUntil}
+                  {lostRuled === 1
+                    ? " Settle the ruled Kleros case above so its held share is split among the attendees."
+                    : lostRuled > 1
+                      ? ` Settle the ${lostRuled} ruled Kleros cases above so their held shares are split among the attendees.`
+                      : ""}
                 </p>
               )}
               {target === "tab" && (

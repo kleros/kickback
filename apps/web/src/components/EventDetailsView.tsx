@@ -30,6 +30,8 @@ export interface EventDetailsProps {
   ended?: boolean;
   /** Called with the cover once it has loaded (to take its colour). */
   onCoverLoad?: (image: HTMLImageElement) => void;
+  /** Luma's details are still loading: the poster's place is held, so the Luma card below does not jump. */
+  pendingPoster?: boolean;
 }
 
 /** A run of Luma's text: a link opens Luma's target in a new tab; never HTML. */
@@ -107,7 +109,12 @@ function Description({ description }: { description: EventDescription }) {
     <div className={typeof description === "string" ? "ed-description" : "ed-description is-rich"}>
       {long && !more ? short : full}
       {long && (
-        <button type="button" className="kb-link ed-more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
+        <button
+          type="button"
+          className="kb-link kb-tap ed-more"
+          aria-expanded={more}
+          onClick={() => setMore((v) => !v)}
+        >
           {more ? "Show less" : "Read more"}
         </button>
       )}
@@ -127,12 +134,17 @@ function LumaPlace({ venue }: { venue: LumaVenue }) {
   return (
     <GlassCard as="section" className="ed-venue" data-testid="event-venue">
       <h3>Venue</h3>
+      {venue.title && (
+        <p className="ed-venue-name">
+          <strong>{venue.title}</strong>
+        </p>
+      )}
       <p>{venue.place}</p>
       {venue.guestsOnly && <p className="ed-label">The exact address is on Luma, for registered guests.</p>}
       {venue.online && <p className="ed-label">The link to join is on Luma, for registered guests.</p>}
       {map && (
         <iframe
-          title={`Map of ${venue.place}`}
+          title={`Map of ${venue.title ?? venue.place}`}
           src={map}
           loading="lazy"
           sandbox="allow-scripts allow-same-origin allow-popups"
@@ -140,7 +152,7 @@ function LumaPlace({ venue }: { venue: LumaVenue }) {
         />
       )}
       {open && (
-        <a className="kb-link ed-maps" href={open} target="_blank" rel="noopener noreferrer">
+        <a className="kb-link kb-tap ed-maps" href={open} target="_blank" rel="noopener noreferrer">
           Open in Maps <ExternalIcon size={14} aria-hidden="true" />
         </a>
       )}
@@ -199,6 +211,7 @@ export function EventDetailsView({
   tint,
   ended,
   onCoverLoad,
+  pendingPoster = false,
 }: EventDetailsProps) {
   // a cover that cannot load (too large for the proxy, Luma slow) is dropped: the poster keeps its title and date
   const [coverFailed, setCoverFailed] = useState(false);
@@ -255,6 +268,15 @@ export function EventDetailsView({
             </div>
           </GlassCard>
         )}
+        {pendingPoster && !coverUrl && (
+          <GlassCard as="header" className="ed-poster" aria-hidden data-testid="poster-placeholder">
+            <div className="ed-cover kb-skel" />
+            <div className="ed-poster-text">
+              <div className="kb-skel" style={{ height: 30, width: "70%" }} />
+              <div className="kb-skel" style={{ height: 16, width: "50%", marginTop: 14 }} />
+            </div>
+          </GlassCard>
+        )}
         {!title && !coverUrl && details.when && <p>{details.when}</p>}
         {hasDescription && <Description description={description} />}
         {details.hosts.length > 0 && (
@@ -266,6 +288,20 @@ export function EventDetailsView({
                 <bdi>{host.name}</bdi>
               </span>
             ))}
+            {(details.moreHosts ?? 0) > 0 &&
+              (registration ? (
+                <a
+                  className="kb-chip"
+                  href={registration.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`${details.moreHosts} more ${details.moreHosts === 1 ? "host" : "hosts"} on Luma (opens in a new tab)`}
+                >
+                  +{details.moreHosts} more
+                </a>
+              ) : (
+                <span className="kb-chip">+{details.moreHosts} more</span>
+              ))}
           </div>
         )}
         {registration && (

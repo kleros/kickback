@@ -150,6 +150,10 @@ export const TicketCard = forwardRef<HTMLElement, TicketCardProps>(function Tick
   const [copyFailed, setCopyFailed] = useState(false);
   const copyValue = view.receipt?.txLink ?? view.copy;
   useEffect(() => setCopyFailed(false), [copyValue]);
+  // the receipt's wallet copy icon was refused: show the whole address in its row instead
+  const [walletCopyFailed, setWalletCopyFailed] = useState(false);
+  const receiptWallet = view.receipt?.wallet;
+  useEffect(() => setWalletCopyFailed(false), [receiptWallet]);
   // a blocked clipboard (wallet in-app browsers): show the text to copy by hand, in the slot's own two rows
   const manualCopy = copyFailed && (view.receipt !== undefined || view.copy !== undefined);
   const copyIsLink = view.receipt !== undefined || (view.copy?.includes("/") ?? false);
@@ -254,11 +258,21 @@ export const TicketCard = forwardRef<HTMLElement, TicketCardProps>(function Tick
             {view.lines.length === 0 && (
               <div className="tk-rcpt">
                 <span className="k">Wallet</span>
-                <span className="v kb-mono" title={view.receipt.wallet}>
-                  {short(view.receipt.wallet)}
-                </span>
+                {walletCopyFailed ? (
+                  <span className="v kb-mono tk-select" data-testid="receipt-wallet">
+                    {view.receipt.wallet}
+                  </span>
+                ) : (
+                  <span className="v kb-mono" title={view.receipt.wallet}>
+                    {short(view.receipt.wallet)}
+                  </span>
+                )}
                 <span className="acts">
-                  <CopyButton value={view.receipt.wallet} label="Copy wallet address" />
+                  <CopyButton
+                    value={view.receipt.wallet}
+                    label="Copy wallet address"
+                    onFailed={() => setWalletCopyFailed(true)}
+                  />
                 </span>
               </div>
             )}
@@ -280,7 +294,12 @@ export const TicketCard = forwardRef<HTMLElement, TicketCardProps>(function Tick
       </div>
       <div className="tk-btn">
         {view.action === "copy" && copyValue ? (
-          <CopyPrimaryButton value={copyValue} onFailed={() => setCopyFailed(true)}>
+          <CopyPrimaryButton
+            value={copyValue}
+            onFailed={() => setCopyFailed(true)}
+            // another press fails the same way in this browser: the foot says how to copy by hand
+            failedLabel="Could not copy in this browser"
+          >
             {view.button}
           </CopyPrimaryButton>
         ) : view.status ? (

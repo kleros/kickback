@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { CopyButton } from "../CopyButton";
+import { CopyButton, CopyPrimaryButton } from "../CopyButton";
 import { Dialog } from "../Dialog";
 import { GradientButton } from "../GradientButton";
 import { NumberPop } from "../NumberPop";
@@ -77,6 +77,34 @@ describe("CopyButton", () => {
     await user.click(screen.getByRole("button", { name: "Copy wallet address" }));
     expect(exec).toHaveBeenCalledWith("copy");
     expect(screen.getByRole("button", { name: "Could not copy" })).toHaveAttribute("data-failed");
+  });
+
+  it("tells the page when the copy failed, so it can show the text to copy by hand", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("blocked"));
+    Object.defineProperty(document, "execCommand", { value: vi.fn().mockReturnValue(false), configurable: true });
+    const onFailed = vi.fn();
+    render(<CopyButton value="0xabc" label="Copy text" onFailed={onFailed} />);
+    await user.click(screen.getByRole("button", { name: "Copy text" }));
+    expect(onFailed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("CopyPrimaryButton", () => {
+  it("does not ask for a retry that fails the same way: it shows the page's failed label", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("blocked"));
+    Object.defineProperty(document, "execCommand", { value: vi.fn().mockReturnValue(false), configurable: true });
+    render(
+      <CopyPrimaryButton value="https://x" failedLabel="Could not copy in this browser">
+        Copy deposit link
+      </CopyPrimaryButton>,
+    );
+    await user.click(screen.getByRole("button", { name: "Copy deposit link" }));
+    expect(await screen.findByRole("button", { name: "Could not copy in this browser" })).toHaveAttribute(
+      "data-failed",
+    );
+    expect(document.body).not.toHaveTextContent("Try again");
   });
 });
 

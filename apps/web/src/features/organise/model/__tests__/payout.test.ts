@@ -60,12 +60,22 @@ describe("unpaidLede", () => {
       /^1 of 4 attendees has not been paid yet/,
     );
     expect(unpaidLede([], 4, 16n, fmt)).toBe("Each attendee's share is 16 wei. Every attendee has been paid.");
-    expect(unpaidLede([], 4, 16n, fmt, 1)).toContain("One could not be delivered");
+    expect(unpaidLede([], 4, 16n, fmt, 1)).toContain("All shares have been sent except one, whose wallet refuses");
+    expect(unpaidLede([], 4, 16n, fmt, 2)).toContain("All shares have been sent except 2, whose wallets refuse");
     // a Kleros case still holds a share: paid so far, not done
     expect(unpaidLede([], 4, 16n, fmt, 0, 1)).toBe(
       "Each attendee's share is 16 wei so far. Every attendee has been paid so far; a share is held for the open Kleros case and is split among the attendees unless Kleros rules that guest came.",
     );
     expect(unpaidLede([], 4, 16n, fmt, 0, 2)).toContain("each of the 2 open Kleros cases");
+  });
+
+  it("says each fact once for a refused payment and a ruled case waiting to be settled", () => {
+    expect(unpaidLede([], 4, 16n, fmt, 1, 1, 0, 0, 1)).toBe(
+      "Each attendee's share is 16 wei so far. All shares have been sent except one, whose wallet refuses the payment: it is kept for that guest, who can send it to another address on the guest page. Also, a share is held for the ruled Kleros case until someone settles it; then it is split among the attendees.",
+    );
+    expect(unpaidLede([], 4, 16n, fmt, 0, 2, 0, 0, 1)).toContain(
+      "a share is held for the ruled Kleros case until someone settles it; then it is split among the attendees, and a share is held for the other open Kleros case",
+    );
   });
 });
 

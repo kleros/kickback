@@ -6,7 +6,7 @@ import { Button } from "react-aria-components";
 
 import { cn } from "@/utils/cn";
 
-import { CheckIcon, CopyIcon } from "./icons";
+import { CheckIcon, CopyIcon, CrossIcon } from "./icons";
 import { TextSwap } from "./TextSwap";
 
 const COPIED_MS = 1800;
@@ -61,11 +61,13 @@ function useCopied(onFailed?: () => void) {
   return { copied, failed, copy };
 }
 
-function SwapIcon({ copied, size }: { copied: boolean; size: number }) {
+function SwapIcon({ copied, failed = false, size }: { copied: boolean; failed?: boolean; size: number }) {
+  const shown = copied ? "check" : failed ? "cross" : "copy";
   return (
     <span className="kb-swap" aria-hidden>
-      <CopyIcon size={size} data-off={copied ? "" : undefined} />
-      <CheckIcon size={size} data-off={copied ? undefined : ""} />
+      <CopyIcon size={size} data-off={shown === "copy" ? undefined : ""} />
+      <CheckIcon size={size} data-off={shown === "check" ? undefined : ""} />
+      <CrossIcon size={size} data-off={shown === "cross" ? undefined : ""} />
     </span>
   );
 }
@@ -75,11 +77,16 @@ export interface CopyButtonProps {
   /** What is copied, for the accessible name: "Copy wallet address". */
   label: string;
   className?: string;
+  /** Called when the browser refused to copy, so the page can show the text to copy by hand. */
+  onFailed?: () => void;
 }
 
-/** A small icon button that morphs into a check, and says "Copied" (or "Could not copy") to screen readers. */
-export function CopyButton({ value, label, className }: CopyButtonProps) {
-  const { copied, failed, copy } = useCopied();
+/**
+ * A small icon button that morphs into a check, and says "Copied" (or "Could not copy") to screen readers. A refused
+ * copy shows a cross in the danger colour.
+ */
+export function CopyButton({ value, label, className, onFailed }: CopyButtonProps) {
+  const { copied, failed, copy } = useCopied(onFailed);
   return (
     <Button
       className={cn("kb-icon-btn is-small", className)}
@@ -88,7 +95,7 @@ export function CopyButton({ value, label, className }: CopyButtonProps) {
       data-failed={failed ? "" : undefined}
       onPress={() => void copy(value)}
     >
-      <SwapIcon copied={copied} size={16} />
+      <SwapIcon copied={copied} failed={failed} size={16} />
     </Button>
   );
 }
@@ -98,11 +105,14 @@ export function CopyPrimaryButton({
   value,
   children,
   onFailed,
+  failedLabel = "Could not copy",
 }: {
   value: string;
   children: string;
   /** Called when the browser refused to copy, so the page can show the text to copy by hand. */
   onFailed?: () => void;
+  /** The label after a refused copy: where to copy by hand, since another press fails the same way in that browser. */
+  failedLabel?: string;
 }) {
   const { copied, failed, copy } = useCopied(onFailed);
   return (
@@ -115,7 +125,7 @@ export function CopyPrimaryButton({
       <span className="kb-btn-glyph">
         <SwapIcon copied={copied} size={20} />
       </span>
-      <TextSwap>{copied ? "Copied" : failed ? "Could not copy. Try again." : children}</TextSwap>
+      <TextSwap>{copied ? "Copied" : failed ? failedLabel : children}</TextSwap>
     </Button>
   );
 }

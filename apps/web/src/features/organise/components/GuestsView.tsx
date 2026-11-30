@@ -22,6 +22,7 @@ import { ConfirmDialog } from "./parts";
 import { useEventRecord } from "../hooks/useEventRecord";
 import { useLumaBook } from "../hooks/useLumaBook";
 import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
+import { guestMatcher } from "../model/guestSearch";
 import { guestStatus } from "../model/guestStatus";
 import { heldShareNote, risingCases } from "../model/payout";
 import {
@@ -41,16 +42,17 @@ import { tx } from "../operations/tx";
 const TURN_AWAY_SLACK = CLOSE_SLACK;
 
 /** Numbers the payments of one kind only when there are several: "Payout", or "Payout 1", "Payout 2". */
-const numbered = (label: string, list: readonly { tx: string; block: bigint }[]) =>
-  list.map((p, i) => ({ label: list.length > 1 ? `${label} ${i + 1}` : label, tx: p.tx, block: p.block }));
+const numbered = (label: string, list: readonly { tx: string; block: bigint; to?: string }[]) =>
+  list.map((p, i) => ({ label: list.length > 1 ? `${label} ${i + 1}` : label, tx: p.tx, block: p.block, to: p.to }));
 
 /**
  * The transactions behind one guest, in the order they happened (by block): their deposit, their challenge, being
- * put on the list, each payment by what it was for. Links in the same block keep the order below.
+ * put on the list, each payment by what it was for. Links in the same block keep the order below. With the guest's
+ * `wallet`, a payment that went to another address (a claim sent elsewhere) names that address: "Refund to 0x2361…".
  */
-export function txLinks(rec: WalletRecord | undefined) {
+export function txLinks(rec: WalletRecord | undefined, wallet?: string) {
   if (!rec) return [];
-  const links: { label: string; tx: string; block: bigint }[] = [];
+  const links: { label: string; tx: string; block: bigint; to?: string }[] = [];
   if (rec.deposit) links.push({ label: "Deposit", tx: rec.deposit.tx, block: rec.deposit.block });
   const c = rec.challenge;
   if (c) {
@@ -128,7 +130,11 @@ export function txLinks(rec: WalletRecord | undefined) {
   // a stable sort: links in one block keep the order they were added in
   return links
     .sort((a, b) => (a.block < b.block ? -1 : a.block > b.block ? 1 : 0))
-    .map(({ label, tx }) => ({ label, tx }));
+    .map(({ label, tx, to }) =>
+      wallet && to && to.toLowerCase() !== wallet.toLowerCase()
+        ? { label: `${label} to ${shortHex(to)}`, tx, title: getAddress(to) }
+        : { label, tx, title: undefined as string | undefined },
+    );
 }
 
 /** A file name from an event name in any script: letters, marks and digits kept, every other run one dash. */
@@ -492,10 +498,10 @@ export function GuestsScreen() {
           klerosFee: n ? `${formatUnits(sum(rec.klerosFees), 18)} ETH` : undefined,
           klerosTxs: rec.klerosFees.map((f) => txAt(f)).join(" | "),
           notes: [
-            ...rec.klerosFees.map(
-              (f) =>
-                `Paid the ${formatUnits(f.amount, 18)} ETH Kleros fee for ${f.staker} (case ${f.caseId}) on ${txAt(f)}`,
-            ),
+            ...rec.klerosFees.map((f) => {
+              const guest = luma.nameOf(f.staker);
+              return `Paid the ${formatUnits(f.amount, 18)} ETH Kleros fee for the guest ${guest ? `${guest} ` : ""}${getAddress(f.staker)} (case ${f.caseId}) on ${txAt(f)}`;
+            }),
             ...failedNotes(rec),
           ].join(" | "),
         };
@@ -660,39 +666,8 @@ export function GuestsScreen() {
     URL.revokeObjectURL(a.href);
   };
   const isNew = (wallet: string) => !!firstSeen && !firstSeen.has(wallet.toLowerCase());
-  const q = search.trim().toLowerCase();
-  // names and emails match without their accents: "diaz" finds "Díaz"
-  const fold = (t: string) =>
-    t
-      .normalize("NFD")
-      // invisible characters (zero-width, direction marks, joiners) never stop a match with what is shown
-      .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "")
-      .replace(/\p{M}/gu, "")
-      .toLowerCase()
-      .replace(/ß/g, "ss")
-      .replace(/ø/g, "o")
-      .replace(/ł/g, "l")
-      .replace(/æ/g, "ae")
-      .replace(/œ/g, "oe")
-      .replace(/đ/g, "d")
-      // a phone or Mac types curly apostrophes and quotes (smart punctuation): they match the straight ones
-      .replace(/[\u2018\u2019\u201A\u201B\u2032\u02BC\u02BB\uFF07`\u00B4]/g, "'")
-      .replace(/[\u201C\u201D\u201E\u201F\u2033\u00AB\u00BB\uFF02]/g, '"');
-  const fq = fold(search.trim());
-  const hex = q.startsWith("0x") ? q.slice(2) : q;
-  // a wallet match needs 0x and at least one more hex character, or 4 hex characters on their own: a name such
-  // as "CC" must not match every wallet with "cc" in it
-  const walletQuery = /^[0-9a-f]+$/.test(hex) && (q.startsWith("0x") ? hex.length >= 1 : hex.length >= 4);
-  const rows = [...guests].reverse().filter((g) => {
-    if (!q) return true;
-    const person = luma.names[g.wallet.toLowerCase()];
-    const w = g.wallet.toLowerCase();
-    return (
-      (walletQuery && (q.startsWith("0x") ? w.startsWith(q) : w.slice(2).includes(hex))) ||
-      !!(person && fold(person.name).includes(fq)) ||
-      !!(person && fold(person.email).includes(fq))
-    );
-  });
+  const matches = guestMatcher(search);
+  const rows = [...guests].reverse().filter((g) => matches(g.wallet, luma.names[g.wallet.toLowerCase()]));
   const lead = guests.length > 0 ? "Newest first. " : "";
   const fresh = guests.filter((g) => isNew(g.wallet)).length;
   const turnedAway = guests.filter((g) => g.status === 2).length;
@@ -756,6 +731,7 @@ export function GuestsScreen() {
             beforeEnd={now < info.eventEnd}
             canTurnAway={open}
             hasNames={Object.keys(luma.names).length > 0}
+            search={search}
           />
         </GlassCard>
       )}
@@ -887,7 +863,7 @@ export function GuestsScreen() {
                     <span className="og-cell-hide kb-num">{exactAssetText(info.depositAmount, info)}</span>
                     <span className="og-cell-txs" data-testid="guest-txs">
                       <span className="og-only-phone og-note">Transactions:</span>
-                      {txLinks(recOf(row.wallet)).map((link) =>
+                      {txLinks(recOf(row.wallet), row.wallet).map((link) =>
                         explorer ? (
                           <a
                             key={link.tx + link.label}
@@ -895,12 +871,16 @@ export function GuestsScreen() {
                             href={txUrl(link.tx)}
                             target="_blank"
                             rel="noreferrer"
-                            title={link.tx}
+                            title={link.title ? `${link.tx} (to ${link.title})` : link.tx}
                           >
                             {link.label}
                           </a>
                         ) : (
-                          <span key={link.tx + link.label} className="og-note og-mono" title={link.tx}>
+                          <span
+                            key={link.tx + link.label}
+                            className="og-note og-mono"
+                            title={link.title ? `${link.tx} (to ${link.title})` : link.tx}
+                          >
                             {link.label}
                           </span>
                         ),

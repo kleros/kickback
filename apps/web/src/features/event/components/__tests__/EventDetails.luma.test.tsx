@@ -65,18 +65,35 @@ describe("event details from Luma", () => {
     expect(hosts.querySelector("img")?.getAttribute("src")).toMatch(
       /^(http:\/\/localhost(:\d+)?)?\/api\/preview\/image\?url=/,
     );
+    // the venue's name as Luma shows it, the address under it, and Maps searching the named place
+    expect(section.querySelector(".ed-venue-name")).toHaveTextContent("Gray Area");
     expect(section).toHaveTextContent("2665 Mission St, San Francisco, CA 94110, USA");
-    expect(section.querySelector("iframe")?.getAttribute("src")).toBe(
-      "https://www.google.com/maps?q=37.7545%2C-122.4189&output=embed",
-    );
-    expect(within(section).getByRole("link", { name: /Open in Maps/ })).toHaveAttribute(
-      "href",
-      "https://www.google.com/maps/search/?api=1&query=37.7545%2C-122.4189",
-    );
+    expect(section.querySelector("iframe")?.getAttribute("title")).toBe("Map of Gray Area");
+    expect(section.querySelector("iframe")?.getAttribute("src")).toContain("q=Gray%20Area%2C%202665%20Mission%20St");
+    expect(
+      within(section)
+        .getByRole("link", { name: /Open in Maps/ })
+        .getAttribute("href"),
+    ).toContain("query=Gray%20Area%2C%202665%20Mission%20St");
     // the Luma card names the event and Luma
     expect(
       within(details).getByRole("link", { name: /Kleros Builders Night \(opens Luma in a new tab\)/ }),
     ).toBeVisible();
+  });
+
+  it("ends the hosts with a +N more chip linking to Luma when there are more than eight", async () => {
+    const many = structuredClone(lumaPublicFull);
+    (many.data as Record<string, unknown>).hosts = Array.from({ length: 12 }, (_, i) => ({
+      name: `Host number ${i + 1}`,
+    }));
+    show(answer(parseLuma(many)));
+    await screen.findByTestId("event-venue");
+    const hosts = within(screen.getByTestId("event-details")).getByLabelText("Hosts");
+    expect(hosts).toHaveTextContent("Host number 8");
+    expect(hosts).not.toHaveTextContent("Host number 9");
+    const more = within(hosts).getByRole("link", { name: "4 more hosts on Luma (opens in a new tab)" });
+    expect(more).toHaveTextContent("+4 more");
+    expect(more).toHaveAttribute("href", "https://luma.com/cc7vxzrr");
   });
 
   it("drops a cover or host picture that cannot load, keeping the poster's name and dates", async () => {
@@ -116,23 +133,25 @@ describe("event details from Luma", () => {
     expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("shows exactly the same section for a private event, an error and while loading: the Luma card only", async () => {
+  it("holds the poster's place while loading, then shows the same Luma card only for a private event or an error", async () => {
     const loading = show(() => new Promise<Response>(() => {}));
-    const before = loading.view.container.innerHTML;
     expect(screen.getByTestId("event-details")).toHaveTextContent("Luma event page");
+    // the poster's place is kept above the Luma card, so the card is not pushed down when Luma answers
+    expect(screen.getByTestId("poster-placeholder")).toBeInTheDocument();
     loading.view.unmount();
-
-    const failed = show(answer({ error: "Luma details unavailable." }, 502));
-    await waitFor(() => expect(failed.fetcher).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 20));
-    expect(failed.view.container.innerHTML).toBe(before);
-    failed.view.unmount();
 
     const hidden = show(answer(parseLuma(lumaPrivate)));
     await waitFor(() => expect(hidden.fetcher).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 20));
-    expect(hidden.view.container.innerHTML).toBe(before);
+    await waitFor(() => expect(screen.queryByTestId("poster-placeholder")).toBeNull());
+    const settled = hidden.view.container.innerHTML;
+    expect(screen.getByTestId("event-details")).toHaveTextContent("Luma event page");
     expect(hidden.view.container).not.toHaveTextContent("Private dinner");
     expect(hidden.view.container).not.toHaveTextContent("Second host");
+    hidden.view.unmount();
+
+    const failed = show(answer({ error: "Luma details unavailable." }, 502));
+    await waitFor(() => expect(failed.fetcher).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByTestId("poster-placeholder")).toBeNull(), { timeout: 5000 });
+    expect(failed.view.container.innerHTML).toBe(settled);
   });
 });

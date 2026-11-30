@@ -32,7 +32,8 @@ export function ConnectWallet({ text = "Connect wallet", className }: { text?: s
 
   if (isConnected && address) {
     if (chainId !== DEFAULT_CHAIN_ID) {
-      // a WalletConnect wallet that does not know the chain: add it, then switch (injected wallets do this themselves)
+      // a wallet that answered 4902 (unknown chain, usually over WalletConnect): add it, then switch (wagmi adds it for
+      // injected wallets); any other failed switch is said as such, since adding the chain would not help
       const unknown = !!error && isUnknownChain(error);
       return (
         <>

@@ -890,9 +890,12 @@ function GuestPagePreview({
   when: string;
 }) {
   const luma = publicLuma(query.data);
+  // one name in both places, as on the real guest page (the contract's name)
+  const shownName = name.trim() || "Your event's name";
+  const failed = !!link && query.isError && !query.isFetching;
   const status = !link
     ? "Paste the event's Luma link to see the details guests will see below the deposit card."
-    : query.isPending
+    : query.isPending || (query.isError && query.isFetching)
       ? "Reading the Luma page…"
       : query.isError
         ? "Luma did not answer, so the details cannot be shown right now. Guests still see the deposit card and a link to Luma."
@@ -904,21 +907,30 @@ function GuestPagePreview({
       <h2 className="og-h2">Guest page preview</h2>
       <p className="og-note" data-testid="guest-preview-status" role="status">
         {status}
+        {failed && (
+          <>
+            {" "}
+            <Button className="kb-link kb-tap" onPress={() => void query.refetch()}>
+              Try again
+            </Button>
+          </>
+        )}
       </p>
       {link && (
         <div className="og-guest-preview">
           <div className="og-guest-head">
-            <strong>{name.trim() || "Your event's name"}</strong>
+            <strong>{shownName}</strong>
             {when && <span>{when}</span>}
           </div>
           <EventDetailsView
             details={{
-              title: luma ? name.trim() || luma.name : null,
+              title: luma ? shownName : null,
               name: null,
               when: luma ? when || null : null,
               where: null,
               venue: luma?.venue ?? null,
               hosts: luma?.hosts ?? [],
+              moreHosts: luma?.moreHosts ?? 0,
               link,
             }}
             description={luma?.description ?? ""}

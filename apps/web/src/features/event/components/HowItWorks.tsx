@@ -185,7 +185,8 @@ function BackPanel({ amount, refundOnly, live }: { amount: string; refundOnly: R
       </div>
       {live && !refundOnly && (
         <p className="how-note" data-testid="how-live">
-          After the start, a deposit cannot be refunded if you are turned away.
+          After the start, deposit only once you are let in: a guest who is not on the final list after the event
+          (challenges included) gets no refund.
         </p>
       )}
     </Panel>

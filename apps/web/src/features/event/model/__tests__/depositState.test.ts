@@ -244,6 +244,31 @@ describe("challenge window while the chain's time loads", () => {
     expect(view.receipt?.tx).toBe(FIXTURE.tx);
   });
 
+  it("keeps the deposit date from the browser's mined record while the block time is read again", () => {
+    const b = baseInput();
+    const guest = { ...galleryInput("claim").guest!, status: 1, attended: false, claimable: 0n, phase: 0 };
+    const sent = {
+      data: "0xd0e30db0",
+      value: b.amount.toString(),
+      outcome: "mined" as const,
+      hash: FIXTURE.tx,
+      at: FIXTURE.nowMs,
+    };
+    const loading = depositState({ ...b, guest, history: { txHash: FIXTURE.tx, at: undefined }, sent });
+    const known = depositState({ ...b, guest, history: {}, sent });
+    expect(loading.key).toBe("already");
+    expect(loading.receipt?.when).toBeDefined();
+    expect(loading.receipt?.when).toBe(known.receipt?.when);
+    // another transaction's record does not lend its date
+    const other = depositState({
+      ...b,
+      guest,
+      history: { txHash: FIXTURE.tx, at: undefined },
+      sent: { ...sent, hash: `0x${"ab".repeat(32)}` },
+    });
+    expect(other.receipt?.when).toBeUndefined();
+  });
+
   it("keeps the ≈ on a share that does not divide evenly", () => {
     const b = galleryInput("claim");
     const view = depositState({ ...b, guest: { ...b.guest!, claimable: 16666666666666666n } });
@@ -531,6 +556,28 @@ describe("depositState: round 2 fixes", () => {
     const off = depositState({ ...b, phase: 2, guest: guest({ status: 1 }), history: { txHash: FIXTURE.tx } });
     expect(off.key).toBe("not-attended");
     expect(off.lines[1]?.link?.label).toBe("Deposit");
+  });
+
+  it("names the address a payout was claimed to, never the wallet that refused it", () => {
+    const to = "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f" as const;
+    const p = galleryInput("paid-out");
+    const done = depositState({ ...p, history: { txHash: FIXTURE.tx, paidTx: FIXTURE.tx, paidTo: to } });
+    expect(done.lines[0]?.text).toBe("Sent to 0x2361…1E8f, the address you chose.");
+    const me = p.wallet.address!.slice(0, 6);
+    expect(done.lines.map((l) => l.text).join(" ")).not.toContain(me);
+    const held = depositState({ ...p, openCases: 1, history: { txHash: FIXTURE.tx, paidTx: FIXTURE.tx, paidTo: to } });
+    expect(held.label).toBe("Paid so far");
+    expect(held.lines[0]?.text).toBe("Sent to 0x2361…1E8f. A share is still held.");
+    // paid to the wallet itself (a checksummed log address, a lower-case wallet): the usual line
+    const own = depositState({
+      ...p,
+      history: {
+        txHash: FIXTURE.tx,
+        paidTx: FIXTURE.tx,
+        paidTo: p.wallet.address!.toUpperCase().replace("0X", "0x") as `0x${string}`,
+      },
+    });
+    expect(own.lines[0]?.text).toMatch(/^Sent to 0x.*\. All done\.$/);
   });
 
   it("a final refusal leaves no Luma line under the button", () => {
@@ -1201,7 +1248,7 @@ describe("depositState: round 12 fixes", () => {
       for (const chainNow of [live.eventStart, live.eventEnd - 60]) {
         const view = depositState({ ...live, chainNow });
         expect(view.action).toBe("deposit");
-        expect(view.foot).toBe("Turned away after the start? No refund.");
+        expect(view.foot).toBe("Not on the final list? No refund.");
         expect(view.lines[0]).toMatchObject({ text: "Started: deposit once you are let in.", tone: "warn" });
       }
     });
@@ -1209,10 +1256,10 @@ describe("depositState: round 12 fixes", () => {
       const token = { ...live, asset: { ...live.asset, token: OTHER }, tokenBalance: b.amount };
       const approve = depositState({ ...token, allowance: 0n });
       expect(approve.action).toBe("approve");
-      expect(approve.foot).toBe("Turned away after the start? No refund.");
+      expect(approve.foot).toBe("Not on the final list? No refund.");
       expect(approve.lines[0]!.text).toMatch(/^Step 1 of 2/);
       const ready = depositState({ ...token, allowance: b.amount, chainNow: live.eventEnd - 60 });
-      expect(ready.foot).toBe("Turned away after the start? No refund.");
+      expect(ready.foot).toBe("Not on the final list? No refund.");
       expect(ready.lines[0]!.text).toMatch(/^Step 2 of 2/);
     });
     it("before the start, the usual Luma line", () => {
@@ -1221,7 +1268,7 @@ describe("depositState: round 12 fixes", () => {
     it("a deposit made after the start is pasted in Luma to be checked in, not approved", () => {
       const view = depositState({ ...live, send: { account: FIXTURE.wallet, status: "success", hash: FIXTURE.tx } });
       expect(view.key).toBe("done");
-      expect(view.foot).toBe("Paste it in Luma at check-in.");
+      expect(view.foot).toBe("Send it to the organiser.");
     });
   });
 
@@ -1473,6 +1520,6 @@ describe("depositState: round 13 fixes", () => {
     expect(done.foot).toBe("Paste it in Luma for approval.");
     const live = depositState(galleryInput("live-done"));
     expect(live.lines.map((l) => l.text)).toEqual(["Check in on Luma to get it back."]);
-    expect(live.foot).toBe("Paste it in Luma at check-in.");
+    expect(live.foot).toBe("Send it to the organiser.");
   });
 });
