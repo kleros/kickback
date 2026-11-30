@@ -491,151 +491,160 @@ export function OverviewScreen({ court }: { court: string }) {
           </p>
         )}
       </GlassCard>
-      <Figures
-        big
-        testId="counts"
-        rows={[
-          refunding
-            ? {
-                label: "Deposits not yet withdrawn",
-                value: <NumberPop value={String(info.stakerCount + refusedLeft)} still />,
-              }
-            : { label: "Deposits", value: <NumberPop value={String(info.stakerCount)} still /> },
-          ...(refunding && record.data ? [{ label: "Deposits made", value: String(deposited) }] : []),
-          {
-            // only a closed list is confirmed: before that the names are saved, and more can still be added
-            label:
-              info.phase === 0
-                ? phase === "Past the deadline"
-                  ? "On the list (never closed)"
-                  : "On the list"
-                : "Confirmed attendees",
-            value:
-              info.phase === 3 || (info.phase === 0 && info.attendeeCount === 0) ? (
-                "—"
-              ) : (
-                <NumberPop value={String(info.attendeeCount)} still />
-              ),
-          },
-          { label: "Open challenges", value: <NumberPop value={String(open)} still /> },
-          ...(lapsed > 0 ? [{ label: "To be added at release", value: String(lapsed) }] : []),
-          // what the contract still holds for guests: shares not yet taken plus refunds and payments still owed
-          // (shares are rounded down, so it may read "≈")
-          {
-            label: info.phase === 2 ? "Still to pay out" : "Deposits held",
-            value: assetText(info.reservedPool, info),
-            // a turned-away guest's refused refund (and, after the release, a share a wallet refused) stays in the
-            // contract until it is withdrawn: every part of the figure is named
-            note: heldNote(),
-          },
-        ]}
-      />
-      <section className="flex flex-col gap-2">
-        <h2 className="og-h2">Event details</h2>
-        {zoneNote && (
-          <p className="og-note" data-testid="zone-note">
-            {zoneNote}
-          </p>
-        )}
-        <Figures
-          rows={[
-            { label: "Deposit", value: exactAssetText(info.depositAmount, info) },
-            { label: "Capacity", value: info.capacity ? String(info.capacity) : "No limit" },
-            { label: startLabel, value: when(info.eventStart) },
-            // a cancelled event has no deadline left to meet: it shows its cancellation instead
-            { label: endLabel, value: when(info.eventEnd) },
-            cancelled
-              ? {
-                  label: "Cancelled",
-                  value: record.data?.cancelled ? (
-                    <>
-                      {cancelledAt !== undefined && (
-                        <>
-                          {when(cancelledAt)}
-                          {" · "}
-                        </>
-                      )}
-                      <TxLink tx={record.data.cancelled.tx} testId="cancel-tx" />
-                    </>
-                  ) : (
-                    "—"
-                  ),
-                }
-              : info.phase >= 1
+      {/* the counts and the event's details: side by side on a wide screen, one after the other on a phone */}
+      <div className="og-overview-cols">
+        {/* the same opening as the details column (a heading, then the rows), so the two columns line up */}
+        <section className="flex flex-col gap-2">
+          <h2 className="og-h2">At a glance</h2>
+          <Figures
+            big
+            testId="counts"
+            rows={[
+              refunding
                 ? {
-                    // the list was closed when the challenge window opened
-                    label: "Attendance confirmed",
-                    value: (
-                      <>
-                        {when(info.challengeEndsAt - info.challengePeriod)}
-                        {record.data?.listClosed && (
-                          <>
-                            {" · "}
-                            <TxLink tx={record.data.listClosed.tx} testId="overview-list-closed-tx" />
-                          </>
-                        )}
-                      </>
-                    ),
+                    label: "Deposits not yet withdrawn",
+                    value: <NumberPop value={String(info.stakerCount + refusedLeft)} still />,
                   }
-                : phase === "Ended"
-                  ? { label: "Attendance", value: "Nothing to confirm (no deposits)" }
-                  : {
-                      label:
-                        phase === "Past the deadline" ? "Deadline to confirm who came (missed)" : "Confirm who came by",
-                      value: when(info.claimDeadline),
-                    },
-            // the payout release (anyone can send it): its transaction, once the record is read
-            ...(!cancelled && info.phase === 2
-              ? [
-                  {
-                    label: "Payouts released",
-                    value: record.data?.released ? (
+                : { label: "Deposits", value: <NumberPop value={String(info.stakerCount)} still /> },
+              ...(refunding && record.data ? [{ label: "Deposits made", value: String(deposited) }] : []),
+              {
+                // only a closed list is confirmed: before that the names are saved, and more can still be added
+                label:
+                  info.phase === 0
+                    ? phase === "Past the deadline"
+                      ? "On the list (never closed)"
+                      : "On the list"
+                    : "Confirmed attendees",
+                value:
+                  info.phase === 3 || (info.phase === 0 && info.attendeeCount === 0) ? (
+                    "—"
+                  ) : (
+                    <NumberPop value={String(info.attendeeCount)} still />
+                  ),
+              },
+              { label: "Open challenges", value: <NumberPop value={String(open)} still /> },
+              ...(lapsed > 0 ? [{ label: "To be added at release", value: String(lapsed) }] : []),
+              // what the contract still holds for guests: shares not yet taken plus refunds and payments still owed
+              // (shares are rounded down, so it may read "≈")
+              {
+                label: info.phase === 2 ? "Still to pay out" : "Deposits held",
+                value: assetText(info.reservedPool, info),
+                // a turned-away guest's refused refund (and, after the release, a share a wallet refused) stays in the
+                // contract until it is withdrawn: every part of the figure is named
+                note: heldNote(),
+              },
+            ]}
+          />
+        </section>
+        <section className="flex flex-col gap-2">
+          <h2 className="og-h2">Event details</h2>
+          {zoneNote && (
+            <p className="og-note" data-testid="zone-note">
+              {zoneNote}
+            </p>
+          )}
+          <Figures
+            rows={[
+              { label: "Deposit", value: exactAssetText(info.depositAmount, info) },
+              { label: "Capacity", value: info.capacity ? String(info.capacity) : "No limit" },
+              { label: startLabel, value: when(info.eventStart) },
+              // a cancelled event has no deadline left to meet: it shows its cancellation instead
+              { label: endLabel, value: when(info.eventEnd) },
+              cancelled
+                ? {
+                    label: "Cancelled",
+                    value: record.data?.cancelled ? (
                       <>
-                        {releasedAt !== undefined && (
+                        {cancelledAt !== undefined && (
                           <>
-                            {when(releasedAt)}
+                            {when(cancelledAt)}
                             {" · "}
                           </>
                         )}
-                        <TxLink tx={record.data.released.tx} testId="overview-released-tx" />
+                        <TxLink tx={record.data.cancelled.tx} testId="cancel-tx" />
                       </>
                     ) : (
                       "—"
                     ),
-                  },
-                ]
-              : []),
-            // each handover of the event to another organiser wallet, in chain order
-            ...(record.data?.handovers ?? []).map((h) => ({
-              label: "Organiser changed",
-              value: (
-                <span data-testid="overview-handover">
-                  <Addr address={h.from} /> → <Addr address={h.to} /> · <TxLink tx={h.tx} />
-                </span>
-              ),
-            })),
-            ...(info.pendingOwner && info.pendingOwner.toLowerCase() !== zeroAddress
-              ? [
-                  {
-                    label: "Handover offered",
-                    value: (
-                      <span data-testid="overview-pending-owner">
-                        To <Addr address={info.pendingOwner} />, not accepted yet
-                        {offer && (
-                          <>
-                            {" "}
-                            · <TxLink tx={offer.tx} />
-                          </>
-                        )}
-                      </span>
-                    ),
-                  },
-                ]
-              : []),
-            { label: "Disputes", value: court },
-          ]}
-        />
-      </section>
+                  }
+                : info.phase >= 1
+                  ? {
+                      // the list was closed when the challenge window opened
+                      label: "Attendance confirmed",
+                      value: (
+                        <>
+                          {when(info.challengeEndsAt - info.challengePeriod)}
+                          {record.data?.listClosed && (
+                            <>
+                              {" · "}
+                              <TxLink tx={record.data.listClosed.tx} testId="overview-list-closed-tx" />
+                            </>
+                          )}
+                        </>
+                      ),
+                    }
+                  : phase === "Ended"
+                    ? { label: "Attendance", value: "Nothing to confirm (no deposits)" }
+                    : {
+                        label:
+                          phase === "Past the deadline"
+                            ? "Deadline to confirm who came (missed)"
+                            : "Confirm who came by",
+                        value: when(info.claimDeadline),
+                      },
+              // the payout release (anyone can send it): its transaction, once the record is read
+              ...(!cancelled && info.phase === 2
+                ? [
+                    {
+                      label: "Payouts released",
+                      value: record.data?.released ? (
+                        <>
+                          {releasedAt !== undefined && (
+                            <>
+                              {when(releasedAt)}
+                              {" · "}
+                            </>
+                          )}
+                          <TxLink tx={record.data.released.tx} testId="overview-released-tx" />
+                        </>
+                      ) : (
+                        "—"
+                      ),
+                    },
+                  ]
+                : []),
+              // each handover of the event to another organiser wallet, in chain order
+              ...(record.data?.handovers ?? []).map((h) => ({
+                label: "Organiser changed",
+                value: (
+                  <span data-testid="overview-handover">
+                    <Addr address={h.from} /> → <Addr address={h.to} /> · <TxLink tx={h.tx} />
+                  </span>
+                ),
+              })),
+              ...(info.pendingOwner && info.pendingOwner.toLowerCase() !== zeroAddress
+                ? [
+                    {
+                      label: "Handover offered",
+                      value: (
+                        <span data-testid="overview-pending-owner">
+                          To <Addr address={info.pendingOwner} />, not accepted yet
+                          {offer && (
+                            <>
+                              {" "}
+                              · <TxLink tx={offer.tx} />
+                            </>
+                          )}
+                        </span>
+                      ),
+                    },
+                  ]
+                : []),
+              { label: "Disputes", value: court },
+            ]}
+          />
+        </section>
+      </div>
       {canCancel && (
         <section className="og-danger flex flex-col gap-2" data-testid="danger-zone">
           <h2 className="og-h2">Cancel the event</h2>

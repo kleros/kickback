@@ -97,6 +97,16 @@ test("organiser creates, guests deposit, Luma check-ins pick who came, a challen
   await page.goto(`/organise/${contract}/guests`);
   await wallet.connect("alice");
   await expect(page.getByTestId("guest-row")).toHaveCount(5);
+  {
+    // an iPad in portrait: every column of the table fits, so the last row's turn-away tick can be reached
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 768, height: 1024 });
+    const tick = page.locator(".og-table.is-guests .og-ticks input").last();
+    await expect(tick).toBeAttached();
+    const fits = await tick.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth);
+    expect(fits, "the turn-away tick is inside the window at 768px").toBe(true);
+    if (size) await page.setViewportSize(size);
+  }
   await page.getByTestId("guest-check-input").fill(CAROL);
   await page.getByTestId("luma-csv").setInputFiles({
     name: "luma-pending.csv",

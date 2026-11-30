@@ -53,10 +53,10 @@ test.describe("event details from Luma on the guest page", () => {
       "href",
       /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/,
     );
-    // the details come after the card, never above it
+    // the details come after the card, never above it: below it in one column, beside it (on the right) when wide
     const card = await ticket.boundingBox();
     const section = await details.boundingBox();
-    expect(section!.y).toBeGreaterThan(card!.y + card!.height);
+    expect(section!.y > card!.y + card!.height || section!.x >= card!.x + card!.width).toBe(true);
     expect(await noSideScroll(page)).toBe(true);
     // the page never says "book"
     expect(await page.locator("main").innerText()).not.toMatch(/\bbook(ed|ing)?\b/i);

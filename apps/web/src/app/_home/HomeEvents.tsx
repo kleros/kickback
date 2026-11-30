@@ -28,17 +28,19 @@ export function HomeEvents() {
   return (
     <>
       {!address && !restoring && (
-        <>
+        <div className="home-empty-panel">
           <p className="home-empty">
             Guests find each event on Luma. Connect the wallet you created your events with to see them here.
           </p>
           <div className="home-connect">
             <ConnectWallet text="Connect wallet" />
           </div>
-        </>
+        </div>
       )}
       {address && rows.length === 0 && !mine.isLoading && (
-        <p className="home-empty">No events created yet. Guests find each event on Luma.</p>
+        <div className="home-empty-panel">
+          <p className="home-empty">No events created yet. Guests find each event on Luma.</p>
+        </div>
       )}
       {rows.length > 0 && (
         <>

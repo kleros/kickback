@@ -175,13 +175,23 @@
   color: var(--kb-accent-text);
 }
 .kb-footer-base {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
   padding-top: 16px;
   padding-bottom: 24px;
-  border-top: 1px solid var(--kb-hair);
+}
+/* the rule spans the text column, not the gutters: lined up with the links above and the header */
+.kb-footer-base::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: var(--kb-gutter);
+  right: var(--kb-gutter);
+  height: 1px;
+  background: var(--kb-hair);
 }
 
 /* A touch of the Kleros symbol: large, tilted, half off the bottom-right edge, see-through. */

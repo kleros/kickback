@@ -914,3 +914,119 @@
   font-size: 13px;
   font-weight: 500;
 }
+
+/* ---------- the guest page's layout ----------
+   Phones: one column, the deposit card first (walk-ins deposit from a phone at the door).
+   Tablets: the card centred, then the details and How it works in a wider column (up to 720px) below it.
+   From 1024px: two columns in the page container; the card (with the event's name above it) stays in view on the
+   left while the Luma details and How it works scroll on the right. */
+.ev-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ev-main {
+  width: 100%;
+  max-width: 720px;
+  min-width: 0;
+  margin-inline: auto;
+  container-type: inline-size;
+}
+.ev-main .ed-content,
+.ev-main .how-title,
+.ev-main .how-grid,
+.ev-main .how-cta {
+  max-width: none;
+}
+.ev-main .how-title {
+  margin: 0 0 24px;
+}
+.ev-main .how-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+/*
+ * the card stays in view beside the details only when the window is tall enough for all of it (the tallest usual card,
+ * contract details open, is about 722px, plus the header and margins); on a shorter window, or when the card grows
+ * past that (contract details open with an error, or the receipt with its details open), it scrolls with the page
+ * so every line of it can be read
+ */
+@media (min-width: 1024px) and (min-height: 860px) {
+  .ev-side {
+    position: sticky;
+    top: calc(var(--kb-header-h) + 24px);
+  }
+  .ev-side:has([aria-expanded="true"]):has(.tk-slot .err),
+  .ev-side:has(.receipt-extras > *):has([aria-expanded="true"]) {
+    position: static;
+  }
+}
+/* after a deposit the card and its receipt (about 610px) are shorter: they stay in view on a laptop window too */
+@media (min-width: 1024px) and (min-height: 760px) {
+  .ev-side:has(.receipt-extras > *):not(:has([aria-expanded="true"])) {
+    position: sticky;
+    top: calc(var(--kb-header-h) + 24px);
+  }
+}
+@media (min-width: 1024px) {
+  .ev-layout {
+    grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+    column-gap: 48px;
+    align-items: start;
+  }
+  .ev-side {
+    margin-inline: 0;
+  }
+  .ev-main {
+    max-width: none;
+  }
+  .ev-main > .ed-section:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+    contain-intrinsic-size: auto 1200px;
+  }
+  .ev-main .kb-how {
+    margin-top: 56px;
+    padding-top: 40px;
+  }
+  .ev-main > .kb-how:first-child {
+    margin-top: 0;
+    padding-top: 0;
+  }
+  .ev-main > .kb-how:first-child::before {
+    display: none;
+  }
+  /* the divider spans this column, not the whole window; no band behind the card's column */
+  .ev-main .kb-how::before {
+    left: 0;
+    width: 100%;
+    translate: none;
+  }
+  .ev-main .kb-how::after {
+    display: none;
+  }
+}
+/* the details column, when wide enough: two panels a row, and the cover beside the event's name */
+@container (min-width: 640px) {
+  .ev-main .how-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px;
+  }
+  .ev-main .ed-poster:has(> .ed-cover) {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .ev-main .ed-poster .ed-cover {
+    height: 100%;
+    aspect-ratio: 1 / 1;
+  }
+  .ev-main .ed-poster-text {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 28px;
+  }
+  .ev-main .ed-description,
+  .ev-main .ed-content > p {
+    max-width: 68ch;
+  }
+}

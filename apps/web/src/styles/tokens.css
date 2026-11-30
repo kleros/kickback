@@ -52,6 +52,8 @@
 
   --kb-header-h: 64px;
   --kb-gutter: 16px;
+  /* the page container's content width on a wide screen */
+  --kb-page-max: 1200px;
 
   --kb-font-sans: var(--font-geist), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --kb-font-display: var(--font-instrument-serif), Georgia, serif;

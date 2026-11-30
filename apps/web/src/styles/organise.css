@@ -5,11 +5,75 @@
   flex-direction: column;
   gap: 24px;
   width: 100%;
-  max-width: 880px;
+  /* the page container's full width: tables and cards use it, prose keeps its own measure (68ch, below) */
+  max-width: none;
   margin-inline: auto;
 }
 .og-narrow {
   max-width: 560px;
+}
+
+/* "Manage your events": the heading with "New event?" beside it on a wide screen, then the events across the width */
+@media (min-width: 768px) {
+  .og-page.og-home {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 32px;
+  }
+  .og-home > :first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .og-home > [data-testid="wallet-events"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .og-home > .og-note:last-child {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
+    white-space: nowrap;
+  }
+}
+/* a state with no list (connect, loading, none) is a band across the page, its button on the right from 640px */
+.og-home [data-testid="wallet-events"]:not(:has(.home-events)) {
+  padding: 20px;
+  border-radius: var(--kb-r-panel);
+  background: color-mix(in srgb, var(--kb-glass) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--kb-glass-ring);
+}
+@media (min-width: 640px) {
+  .og-home [data-testid="wallet-events"]:not(:has(.home-events)) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 32px;
+    padding: 20px 24px;
+  }
+}
+
+/* Overview: the counts and the event's details side by side from 1024px */
+.og-overview-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+@media (min-width: 1024px) {
+  .og-overview-cols {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 48px;
+    align-items: start;
+  }
+}
+
+/* the short states (locked, refused, loading): one card in the middle of the page */
+.og-first-screen > .og-card {
+  border-radius: var(--kb-r-panel);
+  background: var(--kb-glass);
+  box-shadow:
+    inset 0 0 0 1px var(--kb-glass-ring),
+    var(--kb-shadow);
 }
 
 /* ---------- event head: name, address, phase in plain words ---------- */
@@ -129,7 +193,8 @@
 /* keep organiser prose readable on wide screens; tables and figure rows stay full width */
 .og-page .og-lede,
 .og-page .og-note,
-.og-card p {
+.og-card p,
+.og-step > span:last-child {
   max-width: 68ch;
 }
 .og-note {
@@ -1124,7 +1189,8 @@
 @media (min-width: 768px) {
   .og-table.is-guests .og-thead,
   .og-table.is-guests .og-row-main {
-    grid-template-columns: minmax(110px, 1.2fr) minmax(130px, 1.1fr) 100px minmax(120px, 1fr) minmax(130px, 1.2fr) 110px;
+    /* the minimums (606px plus 60px of gaps) fit the 720px content box of a 768px iPad in portrait */
+    grid-template-columns: minmax(96px, 1.2fr) minmax(120px, 1.1fr) 88px minmax(96px, 1fr) minmax(110px, 1.2fr) 96px;
   }
   .og-table.is-guests .og-cell-person {
     grid-column: auto;

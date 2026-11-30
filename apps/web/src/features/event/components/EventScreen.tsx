@@ -75,9 +75,11 @@ function LoadedEvent({ event, from, offline }: { event: KickbackEvent; from?: st
     ticket.current?.querySelector<HTMLElement>(".tk-btn .kb-btn")?.focus({ preventScroll: true });
   };
 
+  // one column on a phone and a tablet (the card first); from 1024px the card stays in view on the left while the
+  // details and How it works scroll beside it
   return (
-    <>
-      <div className="kb-narrow">
+    <div className="ev-layout">
+      <div className="kb-narrow ev-side">
         <EventHead name={event.eventName} eventStart={event.eventStart} eventEnd={event.eventEnd} clock={event.clock} />
         {offline && (
           <p className="ev-offline text-kb-text-2" role="status" data-testid="event-offline">
@@ -119,39 +121,41 @@ function LoadedEvent({ event, from, offline }: { event: KickbackEvent; from?: st
           />
         )}
       </div>
-      <EventDetails key={event.contract} event={event} ended={controller.ended} />
-      <HowItWorks
-        amount={amount}
-        unit={event.symbol}
-        decimals={event.decimals}
-        example={example}
-        eventStart={event.eventStart}
-        eventEnd={event.eventEnd}
-        claimDeadline={event.claimDeadline}
-        challengePeriod={event.challengePeriod}
-        challengeEndsAt={event.challengeEndsAt}
-        clock={event.clock}
-        court={COURT}
-        challengeFee={event.challengeDeposit}
-        matchPeriod={event.matchPeriod}
-        now={controller.now}
-        phase={event.phase}
-        openCases={event.openCases}
-        ruledCases={event.ruledCases}
-        challengeCount={event.challengeCount}
-        casesSent={event.casesSent}
-        releasedAt={releasedAt}
-        heldAtEnd={event.heldAtEnd}
-        onDeposit={backToCard}
-        // a token's first step is the allowance: the closing button says what the card's button does
-        ctaLabel={
-          controller.view.key === "approve" ? `Allow ${amount} ${event.symbol}` : `Deposit ${amount} ${event.symbol}`
-        }
-        depositOpen={
-          controller.depositOpen && ["rest", "nowallet", "connect", "approve", "ready"].includes(controller.view.key)
-        }
-      />
-    </>
+      <div className="ev-main">
+        <EventDetails key={event.contract} event={event} ended={controller.ended} />
+        <HowItWorks
+          amount={amount}
+          unit={event.symbol}
+          decimals={event.decimals}
+          example={example}
+          eventStart={event.eventStart}
+          eventEnd={event.eventEnd}
+          claimDeadline={event.claimDeadline}
+          challengePeriod={event.challengePeriod}
+          challengeEndsAt={event.challengeEndsAt}
+          clock={event.clock}
+          court={COURT}
+          challengeFee={event.challengeDeposit}
+          matchPeriod={event.matchPeriod}
+          now={controller.now}
+          phase={event.phase}
+          openCases={event.openCases}
+          ruledCases={event.ruledCases}
+          challengeCount={event.challengeCount}
+          casesSent={event.casesSent}
+          releasedAt={releasedAt}
+          heldAtEnd={event.heldAtEnd}
+          onDeposit={backToCard}
+          // a token's first step is the allowance: the closing button says what the card's button does
+          ctaLabel={
+            controller.view.key === "approve" ? `Allow ${amount} ${event.symbol}` : `Deposit ${amount} ${event.symbol}`
+          }
+          depositOpen={
+            controller.depositOpen && ["rest", "nowallet", "connect", "approve", "ready"].includes(controller.view.key)
+          }
+        />
+      </div>
+    </div>
   );
 }
 

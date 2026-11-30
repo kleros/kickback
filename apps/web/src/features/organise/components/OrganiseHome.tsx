@@ -10,7 +10,7 @@ import { WalletEvents } from "./WalletEvents";
 /** "Manage your events": the events the connected wallet created, and nothing else. */
 export function OrganiseHome({ renderEvents }: { renderEvents?: ComponentProps<typeof WalletEvents>["renderEvents"] }) {
   return (
-    <div className="og-page og-narrow" data-testid="organise-home">
+    <div className="og-page og-home" data-testid="organise-home">
       <div className="flex flex-col gap-2">
         <h1 className="kb-h1">Manage your events</h1>
         <p className="og-lede">

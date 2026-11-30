@@ -89,6 +89,31 @@
 .home-connect {
   margin-top: 12px;
 }
+/* a short note (and its button) in one band across the section: text on the left, the action on the right from
+   640px, so a wide screen is not left with an empty half */
+.home-empty-panel {
+  padding: 20px;
+  border-radius: var(--kb-r-panel);
+  background: color-mix(in srgb, var(--kb-glass) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--kb-glass-ring);
+}
+@media (min-width: 640px) {
+  .home-empty-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 32px;
+    padding: 20px 24px;
+  }
+  .home-empty-panel .home-connect {
+    margin-top: 0;
+    flex: none;
+  }
+  .home-empty-panel .home-empty {
+    flex: 1 1 24rem;
+  }
+}
 .home-mine {
   margin-top: 8px;
 }
@@ -134,11 +159,11 @@
   gap: 16px;
 }
 
-/* events */
+/* events: one column on a phone, then as many card columns as fit; one event keeps a card width */
 .home-events {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 10px 12px;
 }
 .home-event {
   border-radius: var(--kb-r-card);
@@ -282,6 +307,22 @@
   gap: 10px;
   padding: 24px;
   border-radius: var(--kb-r-panel);
+}
+.home-court p {
+  max-width: 68ch;
+}
+/* on a wide screen the heading takes the left third and the text the rest */
+@media (min-width: 900px) {
+  .home-court {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    column-gap: 48px;
+    align-items: start;
+    padding: 32px;
+  }
+  .home-court .home-h2 {
+    grid-row: span 2;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
