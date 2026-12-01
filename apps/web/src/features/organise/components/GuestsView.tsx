@@ -696,14 +696,30 @@ export function GuestsScreen() {
         </p>
       </div>
 
+      {/* the Luma export matches every request at once: the main way to approve; one guest at a time comes after */}
+      {event.isOwner && (
+        <GlassCard className="og-card">
+          <LumaMatch
+            contract={event.address}
+            owner={event.isOwner ? event.account : undefined}
+            booked={booked}
+            statuses={statusByWallet}
+            closed={closed}
+            onRows={luma.add}
+            ended={ended}
+            beforeEnd={now < info.eventEnd}
+            canTurnAway={open}
+            hasNames={Object.keys(luma.names).length > 0}
+            search={search}
+          />
+        </GlassCard>
+      )}
       <GlassCard className="og-card">
         <GuestCheck
           contract={event.address}
           guests={guests}
           nameOf={luma.nameOf}
           lumaOf={luma.lumaOf}
-          approvedAt={luma.approvedAt}
-          check={luma.check}
           closed={closed}
           ended={ended}
           started={live}
@@ -717,24 +733,6 @@ export function GuestsScreen() {
           }}
         />
       </GlassCard>
-      {event.isOwner && (
-        <GlassCard className="og-card">
-          <LumaMatch
-            contract={event.address}
-            owner={event.isOwner ? event.account : undefined}
-            approvedAt={luma.approvedAt}
-            booked={booked}
-            statuses={statusByWallet}
-            closed={closed}
-            onRows={luma.add}
-            ended={ended}
-            beforeEnd={now < info.eventEnd}
-            canTurnAway={open}
-            hasNames={Object.keys(luma.names).length > 0}
-            search={search}
-          />
-        </GlassCard>
-      )}
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
@@ -992,10 +990,7 @@ export function GuestsScreen() {
             const wallets = first.map((g) => g.wallet);
             const left = chosen.length - wallets.length;
             // a guest already approved on Luma keeps a working Luma registration: say to decline them there
-            const approved = wallets.filter(
-              (w) =>
-                luma.lumaOf(w) !== "declined" && (luma.approvedAt(w) !== undefined || luma.lumaOf(w) === "approved"),
-            ).length;
+            const approved = wallets.filter((w) => luma.lumaOf(w) === "approved").length;
             const lumaReminder =
               approved === 0
                 ? ""

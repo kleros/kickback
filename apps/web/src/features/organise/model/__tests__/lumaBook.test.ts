@@ -4,8 +4,6 @@ import {
   addNames,
   forgetCheckin,
   forgetNames,
-  markChecked,
-  readChecked,
   readExport,
   readNames,
   readTicks,
@@ -37,11 +35,6 @@ describe("lumaBook: data belongs to the organiser wallet that loaded it", () => 
     window.localStorage.clear();
     addNames(EV, ALICE, [{ wallet: GUEST, name: "\u202eZo\u200be Zed", email: "z@x.io\u200b", luma: "approved" }]);
     expect(readNames(EV, ALICE)[GUEST.toLowerCase()]).toMatchObject({ name: "Zoe Zed", email: "z@x.io" });
-  });
-
-  it("keeps the door checks per event, whoever the organiser is, so no guest is approved twice", () => {
-    markChecked(EV, GUEST, 5);
-    expect(readChecked(EV)[GUEST.toLowerCase()]).toBe(5);
   });
 
   it("moves data saved under the older per-event key to the organiser who reads it first", () => {

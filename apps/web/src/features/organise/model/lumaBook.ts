@@ -1,7 +1,7 @@
 import { cleanName } from "@kickback/core";
 
 /**
- * Names from Luma exports, and the wallets already checked at the door, kept in this browser only
+ * Names and request statuses from Luma exports, kept in this browser only
  * (localStorage, per event and per organiser wallet), shown only while the organiser's wallet is connected. A wallet
  * that later becomes the organiser of the same event (a handover) starts with nothing and loads its own export. Never sent anywhere: guest names and emails stay on the organiser's device.
  */
@@ -13,12 +13,9 @@ export interface LumaPerson {
 }
 
 export type LumaBook = Record<string, LumaPerson>;
-export type CheckedBook = Record<string, number>;
 
 type OwnedKind = "names" | "export" | "checkin" | "ticks";
 
-/** The door checks are kept per event, whoever the organiser is: they guard against approving a guest twice. */
-const checkedKey = (contract: string) => `kb:luma:checked:${contract.toLowerCase()}`;
 /** Names, exports and ticks belong to the organiser wallet that loaded them. */
 const ownedKey = (contract: string, kind: OwnedKind, owner: string) =>
   `kb:luma:${kind}:${contract.toLowerCase()}:${owner.toLowerCase()}`;
@@ -79,7 +76,6 @@ export const readNames = (contract: string, owner: string): LumaBook =>
       { ...p, name: cleanName(p.name), email: cleanName(p.email) },
     ]),
   );
-export const readChecked = (contract: string): CheckedBook => read<CheckedBook>(checkedKey(contract)) ?? {};
 
 /** Adds the rows that carry a wallet and a name; later exports win. */
 export function addNames(
@@ -99,15 +95,6 @@ export function addNames(
     }
   write(key(contract, "names", owner), book);
   return book;
-}
-
-/** Records that a wallet's deposit was confirmed at the door; returns the earlier time, if any. */
-export function markChecked(contract: string, wallet: string, at: number): { book: CheckedBook; before?: number } {
-  const book = { ...readChecked(contract) };
-  const before = book[wallet.toLowerCase()];
-  if (before === undefined) book[wallet.toLowerCase()] = at;
-  write(checkedKey(contract), book);
-  return { book, before };
 }
 
 /** The last Luma export loaded for this event (its raw text), so the match list comes back after a reload. */

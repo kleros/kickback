@@ -20,7 +20,6 @@ import { PROTOCOL } from "@/config/protocol";
 
 import { organiserKey } from "../hooks/useOrganiserEvent";
 import type { WalletRecord } from "../model/record";
-import { when } from "../model/view";
 import type { GuestRow } from "../operations/read";
 
 type Verdict = {
@@ -29,8 +28,6 @@ type Verdict = {
   text?: string;
   /** The paying wallet, shown in full so it can be compared with the Luma request. */
   wallet?: string;
-  /** Nothing left to record: the "I approved them on Luma" button is hidden. */
-  done?: boolean;
 } | null;
 
 /** The full address, with the first 6 and last 4 characters stressed: what people compare by eye. */
@@ -46,15 +43,14 @@ function WalletText({ wallet }: { wallet: string }) {
 
 /**
  * One paste from a Luma request (the verified wallet, or the transaction link) → is this a real
- * booking? Remembers what was confirmed in this browser, so one deposit is not approved twice.
+ * booking? For one guest at a time (a walk-in at the door); the Luma export match approves many at once, and its
+ * Luma statuses say who is already approved, so nothing is tracked by hand.
  */
 export function GuestCheck({
   contract,
   guests,
   nameOf,
   lumaOf,
-  approvedAt,
-  check: remember,
   closed,
   ended,
   started,
@@ -84,9 +80,6 @@ export function GuestCheck({
   me?: Address;
   /** The contract still owes this turned-away or refunded wallet its refund: its wallet refused the push. */
   refundOwed?: (wallet: string) => boolean;
-  /** When this browser recorded the wallet as approved on Luma. */
-  approvedAt: (wallet: string) => number | undefined;
-  check: (wallet: string) => number | undefined;
 }) {
   const client = usePublicClient({ chainId: DEFAULT_CHAIN_ID });
   const queries = useQueryClient();
@@ -94,9 +87,7 @@ export function GuestCheck({
   // verdicts with no wallet are kept as they are; a wallet's verdict is worked out on each render, so a Luma
   // export loaded later, an approval from another tab or a disconnect shows at once
   const [fixed, setResult] = useState<Verdict>(null);
-  const [checked, setChecked] = useState<{ wallet: string; viaTx: boolean; live?: number; marked?: boolean } | null>(
-    null,
-  );
+  const [checked, setChecked] = useState<{ wallet: string; viaTx: boolean; live?: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const latest = useRef("");
   const input = useRef<HTMLInputElement>(null);
@@ -165,15 +156,11 @@ export function GuestCheck({
     if (status === 2) {
       // turned away after being approved on Luma: their Luma registration still works, so it must be declined there
       const luma = lumaOf?.(wallet);
-      const marked = approvedAt(wallet);
-      if (!ended && luma !== "declined" && (marked !== undefined || luma === "approved"))
+      if (!ended && luma === "approved")
         return {
           tone: "err",
           title: "Turned away: decline them on Luma",
-          text:
-            marked !== undefined
-              ? `You marked them approved here on ${when(Math.floor(marked / 1000))}, so their Luma registration still works. ${refundText(wallet)}`
-              : `The Luma export shows them as approved, so their Luma registration still works. ${refundText(wallet)}`,
+          text: `The Luma export shows them as approved, so their Luma registration still works. ${refundText(wallet)}`,
           wallet,
         };
       return {
@@ -212,40 +199,27 @@ export function GuestCheck({
         title: "Event over: no approval needed",
         text: `Status: ${statusOf?.(wallet) ?? "Deposited"}.`,
         wallet,
-        done: true,
       };
-    // the event's state wins: "approve only one" means nothing once nothing can be approved
-    const before = approvedAt(wallet);
-    if (before !== undefined)
-      return {
-        tone: "warn",
-        title: "Already approved: approve only one",
-        text: `A request with this deposit was already approved here on ${when(Math.floor(before / 1000))}. One deposit covers one guest.`,
-        wallet,
-        done: true,
-      };
+    // the event's state wins: "already approved" means nothing once nothing can be approved
     if (lumaOf?.(wallet) === "approved")
       return {
         tone: "ok",
         title: "Deposit found: already approved on Luma",
         text: "Nothing to do. Do not approve a second request with this deposit.",
         wallet,
-        done: true,
       };
     // after the start a reject reverts: turning them away would keep their deposit, so say how to give it back
     if (started)
       return {
         tone: "ok",
         title: "Deposit found: approve",
-        text: "The event has started, so turning them away would no longer refund them. Approve them on Luma, then mark it below. If you cannot let them in, add them to the attendance list after the event, so their deposit comes back.",
+        text: "The event has started, so turning them away would no longer refund them. Approve them on Luma. If you cannot let them in, add them to the attendance list after the event, so their deposit comes back.",
         wallet,
       };
     return {
       tone: "ok",
       title: "Deposit found: approve",
-      text: viaTx
-        ? "Approve if this is the Ethereum address on their Luma request, then mark it below."
-        : "Approve their request on Luma, then mark it below.",
+      text: viaTx ? "Approve if this is the Ethereum address on their Luma request." : "Approve their request on Luma.",
       wallet,
     };
   };
@@ -401,25 +375,15 @@ export function GuestCheck({
   };
 
   const verdict = checked ? walletVerdict(checked.wallet, checked.viaTx, checked.live) : null;
-  // a guest turned away or refunded after the mark is no longer approved
-  const result: Verdict = checked
-    ? checked.marked && verdict?.tone !== "err"
-      ? {
-          tone: "ok",
-          title: "Marked as approved",
-          text: "Saved in this browser only, so this deposit is not approved twice.",
-          wallet: checked.wallet,
-          done: true,
-        }
-      : verdict
-    : fixed;
+  const result: Verdict = checked ? verdict : fixed;
 
   return (
     <section className="flex flex-col gap-2" id="check" data-testid="guest-check">
       <h2 className="og-h2">Check a guest</h2>
       <p className="og-lede">
-        Paste the Ethereum address Luma verified on the request (safest), or the deposit link the guest pasted. It is
-        checked against this event&apos;s deposits on the blockchain, so a fake link fails.
+        For one guest at a time, such as a walk-in at the door. To approve many at once, use Match all Luma requests
+        above. Paste the Ethereum address Luma verified on the request (safest), or the deposit link the guest pasted.
+        It is checked against this event&apos;s deposits on the blockchain, so a fake link fails.
       </p>
       <div className="og-check-row">
         <input
@@ -459,18 +423,6 @@ export function GuestCheck({
               })()}
               {result.text}
             </p>
-          )}
-          {!busy && result?.tone === "ok" && result.wallet && !result.done && (
-            <button
-              type="button"
-              className="og-paste self-start"
-              onClick={() => {
-                remember(result.wallet!);
-                setChecked((c) => (c ? { ...c, marked: true } : c));
-              }}
-            >
-              I approved them on Luma
-            </button>
           )}
         </div>
       )}

@@ -29,7 +29,6 @@ const MATCH_TONE = { deposit: "ok", "turned-away": "end", refunded: "end", none:
 export function LumaMatch({
   contract,
   owner,
-  approvedAt,
   booked,
   statuses,
   closed,
@@ -44,8 +43,6 @@ export function LumaMatch({
   contract?: string;
   /** The organiser wallet whose saved export is shown (undefined: nothing saved is read). */
   owner?: string;
-  /** When a wallet was marked approved on this device ("I approved them on Luma"), if it was. */
-  approvedAt?: (wallet: string) => number | undefined;
   booked: readonly string[];
   /** Every guest who deposited, by lower-case wallet, with their status (1 deposited, 2 turned away, 3 refunded). */
   statuses?: ReadonlyMap<string, number>;
@@ -85,10 +82,8 @@ export function LumaMatch({
   // without the verified wallet column nothing can be matched: never tell the organiser to decline everyone
   const noWalletCol = csv ? !hasWalletColumn(csv.text) : false;
   const found = rows?.filter((r) => r.match === "deposit" && !r.dupOf) ?? [];
-  // a pending request whose wallet was marked approved here ("I approved them on Luma") counts as approved
-  const markedHere = (r: LumaMatchRow) =>
-    r.luma === "pending" && !r.dupOf && !!r.wallet && approvedAt?.(r.wallet) !== undefined;
-  const lumaNow = (r: LumaMatchRow) => (markedHere(r) ? "approved" : r.luma);
+  // each request's Luma status comes straight from the export: nothing is marked by hand
+  const lumaNow = (r: LumaMatchRow) => r.luma;
   const toApprove = found.filter((r) => lumaNow(r) === "pending");
   // no deposit at all (a turned-away guest has its own line: it can never deposit, so it is never asked to)
   const noDeposit = (r: LumaMatchRow) => r.match === "none" || r.match === "no-wallet" || r.match === "refunded";
@@ -155,13 +150,7 @@ export function LumaMatch({
         </span>
         <span className="og-cell-luma" data-luma={lumaNow(r)}>
           <span className="og-only-phone">Luma: </span>
-          {markedHere(r)
-            ? "Approved (marked here)"
-            : r.luma === "pending"
-              ? "Pending"
-              : r.luma === "approved"
-                ? "Approved"
-                : "Declined"}
+          {r.luma === "pending" ? "Pending" : r.luma === "approved" ? "Approved" : "Declined"}
         </span>
         <span className="og-cell-status">
           <span
