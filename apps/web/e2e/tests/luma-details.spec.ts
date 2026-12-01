@@ -182,7 +182,9 @@ test.describe("phone tap areas in the Luma details", () => {
 });
 
 test.describe("guest page preview on the create page", () => {
-  test("a public Luma event shows its details, and Fill from Luma fills the empty fields", async ({ page }) => {
+  test("a public Luma event shows its details, and pasting its link fills the name, dates and time zone", async ({
+    page,
+  }) => {
     await routeLuma(page, { body: LUMA_PUBLIC });
     await page.goto("/organise/new");
     const preview = page.getByRole("complementary", { name: "Guest page preview" });
@@ -191,15 +193,14 @@ test.describe("guest page preview on the create page", () => {
     await expect(preview.getByTestId("event-venue")).toContainText("2665 Mission St");
     await expect(preview).toContainText("Join us for an evening of demos.");
     await expect(preview.getByLabel("Hosts")).toContainText("Kleros | Events");
-    await page.getByRole("button", { name: "Fill from Luma" }).click();
+    // nothing to press: the form takes what Luma has as soon as the link is pasted
     await expect(page.getByLabel("Event name")).toHaveValue("Kleros Builders Night");
     await expect(page.getByLabel("Time zone of the event")).toHaveValue("America/Los_Angeles");
     await expect(page.getByRole("textbox", { name: /^Starts/ })).toHaveValue("2026-12-03T10:00");
     await expect(page.getByRole("textbox", { name: /^Ends/ })).toHaveValue("2026-12-03T14:00");
     await expect(page.getByTestId("luma-fill")).toContainText(
-      "The name, dates and time zone came from Luma. Check them before you create the event.",
+      "The name, dates and time zone were filled from Luma. You can change them.",
     );
-    await expect(page.getByRole("button", { name: "Fill from Luma" })).toHaveCount(0);
     // the preview takes the form's name
     await expect(preview.getByRole("heading", { level: 2, name: "Kleros Builders Night" })).toBeVisible();
     expect(await noSideScroll(page)).toBe(true);
@@ -221,12 +222,17 @@ test.describe("guest page preview on the create page", () => {
     fail = false;
     await preview.getByRole("button", { name: "Try again" }).click();
     await expect(preview.getByTestId("event-venue")).toContainText("Gray Area");
+    // the name came from Luma; cleared, it stays clear (filled once per link), and the preview shows a placeholder
+    await expect(page.getByLabel("Event name")).toHaveValue("Kleros Builders Night");
+    await page.getByLabel("Event name").fill("");
+    await page.waitForTimeout(600);
+    await expect(page.getByLabel("Event name")).toHaveValue("");
     // the poster uses the same placeholder as the head, never Luma's own title
     await expect(preview.locator(".og-guest-head strong")).toHaveText("Your event's name");
     await expect(preview.getByRole("heading", { level: 2, name: "Your event's name" })).toBeVisible();
   });
 
-  test("a private Luma event says so, with nothing to fill", async ({ page }) => {
+  test("a private Luma event says so, and still fills the name, dates and time zone", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await routeLuma(page, { body: LUMA_PRIVATE });
     await page.goto("/organise/new");
@@ -235,7 +241,9 @@ test.describe("guest page preview on the create page", () => {
     await expect(preview).toContainText(
       "This Luma event is private, so guests see only the deposit card and a link to Luma. Make it public on Luma to show its details here.",
     );
-    await expect(page.getByRole("button", { name: "Fill from Luma" })).toHaveCount(0);
+    await expect(page.getByLabel("Event name")).toHaveValue("Private dinner");
+    await expect(page.getByLabel("Time zone of the event")).toHaveValue("America/Los_Angeles");
+    await expect(page.getByRole("textbox", { name: /^Starts/ })).toHaveValue("2026-12-03T10:00");
     // on a phone the preview comes after the form
     const form = await page.getByTestId("create-form").boundingBox();
     const aside = await preview.boundingBox();

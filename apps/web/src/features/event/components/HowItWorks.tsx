@@ -580,6 +580,8 @@ function TimelinePanel({
   const done = phase === 2;
   const ended = done || cancelled || (now !== undefined && now >= eventEnd);
   const windowOver = challengeEndsAt > 0 && now !== undefined && now > challengeEndsAt;
+  // the organiser's time to confirm who came, before the list is posted (e.g. "7 days" after the end)
+  const confirmSpan = !cancelled && !missed && !empty && !challengeEndsAt ? spanText(claimDeadline - eventEnd) : null;
   // once the list is posted, the rows follow what happened: posted, then the challenge window
   const rows: readonly (readonly [string, number])[] = cancelled
     ? []
@@ -610,7 +612,7 @@ function TimelinePanel({
               ? "Deposits closed when the event ended, with no deposits held."
               : missed
                 ? "Deposits closed when the event ended; who came was not confirmed in time, so every guest can withdraw their full deposit."
-                : `Deposits close when the event ends; who came is confirmed by the deadline; ${spanText(challengePeriod)} for challenges; then payouts.`
+                : `Deposits close when the event ends; who came is confirmed ${confirmSpan ? `within ${confirmSpan}` : "by the deadline"}; then ${spanText(challengePeriod)} for challenges after the list is posted; then payouts.`
         }
       >
         <Axis id={axis} />
@@ -620,6 +622,14 @@ function TimelinePanel({
         <circle cx="153" cy="34" r="6" className="card pop" style={d(450)} />
         <circle cx="255" cy="34" r="6" className="card pop" style={d(700)} />
         <circle cx="357" cy="34" r="6" fill="var(--kb-ok)" className="pop" style={d(950)} />
+        {confirmSpan && (
+          <>
+            <path d="M51 14h102M51 10v8M153 10v8" className="ink" />
+            <text x="102" y="9" textAnchor="middle" className="dim">
+              up to {confirmSpan}
+            </text>
+          </>
+        )}
         {!cancelled && !missed && !empty && (
           <>
             <path d="M153 14h102M153 10v8M255 10v8" className="ink" />
@@ -668,11 +678,12 @@ function TimelinePanel({
             ) : (
               <>
                 <span>
-                  <b>Attendance</b>confirmed by the organiser
+                  <b>Attendance</b>
+                  {confirmSpan ? `confirmed by the organiser within ${confirmSpan}` : "confirmed by the organiser"}
                 </span>
                 <span>
                   <b>Challenges</b>
-                  {done || windowOver ? "closed" : spanText(challengePeriod)}
+                  {done || windowOver ? "closed" : `${spanText(challengePeriod)} after the list`}
                 </span>
                 <span>
                   <b>Payouts</b>

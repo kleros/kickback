@@ -10,13 +10,18 @@ const CACHED = {
 };
 
 /**
- * GET /api/luma?url=<Luma event page>: a public Luma event's details, or only {visibility: "private"} for any other
- * event (the details never leave the server for a private one).
+ * GET /api/luma?url=<Luma event page>: a public Luma event's details; for any other event only its name and times
+ * (what its Luma page shows anyone with the link, for the create form). Cover, description, hosts and venue never leave
+ * the server for a private one.
  */
 export async function GET(request: Request) {
   try {
     const result = await lumaDetails(new URL(request.url).searchParams.get("url") ?? "");
-    return Response.json(result.visibility === "public" ? result : { visibility: "private" }, { headers: CACHED });
+    const body =
+      result.visibility === "public"
+        ? result
+        : { visibility: "private", ...(result.basics ? { basics: result.basics } : {}) };
+    return Response.json(body, { headers: CACHED });
   } catch {
     return Response.json(
       { error: "Luma details unavailable." },

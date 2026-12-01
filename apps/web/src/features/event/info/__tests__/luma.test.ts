@@ -148,13 +148,21 @@ describe("parseLuma", () => {
     });
   });
 
-  it("gives a private event no fields at all", () => {
-    const result = parseLuma(lumaPrivate);
-    expect(result).toEqual({ visibility: "private" });
+  it("gives a private event only its name and times (what its Luma page shows anyone with the link)", () => {
+    const basicsOnly = (result: ReturnType<typeof parseLuma>) => {
+      expect(result.visibility).toBe("private");
+      expect(Object.keys(result).sort()).toEqual(["basics", "visibility"]);
+      if (result.visibility === "private")
+        expect(Object.keys(result.basics ?? {}).sort()).toEqual(["endAt", "name", "startAt", "timezone"]);
+    };
+    basicsOnly(parseLuma(lumaPrivate));
     for (const visibility of [undefined, "unlisted", "Public", "members-only", 1, null]) {
       const event = structuredClone(lumaPublicFull);
       (event.data.event as Record<string, unknown>).visibility = visibility;
-      expect(parseLuma(event)).toEqual({ visibility: "private" });
+      const result = parseLuma(event);
+      basicsOnly(result);
+      // never the cover, description, hosts or venue
+      expect(JSON.stringify(result)).not.toMatch(/lumacdn|cover|description|hosts|venue|address/i);
     }
   });
 

@@ -515,7 +515,7 @@ export function AttendanceScreen() {
               setErr({
                 text: !anyRow
                   ? "This file has no guest rows. On Luma, open Guests, export the list (CSV) and choose that file."
-                  : "This file has no guest wallets, so it is not a Luma guest export with wallets. On the Luma ticket, turn on “Require Ethereum wallet”, then open Guests, export the list and choose that file.",
+                  : "This file has no guest wallets, so it is not a Luma guest export with wallets. In the Luma event’s Registration settings, set “ETH Address” to Required, then open Guests, export the list and choose that file.",
                 at: Date.now(),
               });
               return;

@@ -47,11 +47,14 @@ it("keeps the guests-only address off the answer", async () => {
   expect(text).not.toContain("37.7598");
 });
 
-it("answers only the visibility for a private event", async () => {
+it("answers only the visibility, name and times for a private event", async () => {
   vi.spyOn(previewTransport, "resolve").mockResolvedValue([publicIP]);
   vi.spyOn(previewTransport, "fetch").mockImplementation(async () => json(lumaPrivate));
   const response = await ask("https://luma.com/eprlj5e3");
-  expect(await response.json()).toEqual({ visibility: "private" });
+  const body = await response.json();
+  expect(body.visibility).toBe("private");
+  expect(Object.keys(body).sort()).toEqual(["basics", "visibility"]);
+  expect(Object.keys(body.basics).sort()).toEqual(["endAt", "name", "startAt", "timezone"]);
 });
 
 it("answers 502 for a refused link, a redirect, an oversized body or a slow Luma, without a request for a bad link", async () => {

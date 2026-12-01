@@ -25,3 +25,9 @@ export function useLumaDetails(url: string | null | undefined) {
 export function publicLuma(data: ReturnType<typeof useLumaDetails>["data"]) {
   return data?.visibility === "public" ? data.details : null;
 }
+
+/** The name and times for filling in the create form: from a public event's details, or a private event's basics. */
+export function lumaBasics(data: ReturnType<typeof useLumaDetails>["data"]) {
+  if (!data) return null;
+  return data.visibility === "public" ? data.details : (data.basics ?? null);
+}

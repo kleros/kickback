@@ -24,15 +24,34 @@ describe("Fill from Luma", () => {
   it("fills an empty name, and the dates and zone the organiser has not set", () => {
     expect(lumaFill(form, luma, zones)).toEqual({
       name: "Kleros Builders Night",
+      nameFromLuma: "Kleros Builders Night",
       start: "2026-12-03T23:30",
       end: "2026-12-04T03:30",
       zone: "Asia/Kolkata",
+      datesTyped: "luma",
     });
   });
 
   it("never changes what the organiser typed", () => {
     expect(lumaFill({ ...form, name: "Mine", datesTyped: "1" }, luma, zones)).toBeNull();
-    expect(lumaFill({ ...form, datesTyped: "1" }, luma, zones)).toEqual({ name: "Kleros Builders Night" });
+    expect(lumaFill({ ...form, datesTyped: "1" }, luma, zones)).toEqual({
+      name: "Kleros Builders Night",
+      nameFromLuma: "Kleros Builders Night",
+    });
+  });
+
+  it("works from a private event's name and times alone", () => {
+    const basics = { name: "Private night", startAt: luma.startAt, endAt: luma.endAt, timezone: "UTC" };
+    expect(lumaFill(form, basics, zones)).toMatchObject({ name: "Private night", start: "2026-12-03T18:00" });
+  });
+
+  it("replaces what came from an earlier Luma link, and settles once the form holds Luma's values", () => {
+    const first = { ...form, ...lumaFill(form, luma, zones) };
+    expect(lumaFill(first, luma, zones)).toBeNull();
+    const other = { ...luma, name: "Another night", startAt: luma.startAt! + 86400, endAt: luma.endAt! + 86400 };
+    expect(lumaFill(first, other, zones)).toMatchObject({ name: "Another night", start: "2026-12-04T23:30" });
+    // a name the organiser changed stays theirs
+    expect(lumaFill({ ...first, name: "Edited" }, other, zones)).not.toHaveProperty("name");
   });
 
   it("keeps the form's zone when the browser does not know Luma's, and does not claim it came from Luma", () => {
@@ -52,7 +71,10 @@ describe("Fill from Luma", () => {
   });
 
   it("skips dates that make no sense", () => {
-    expect(lumaFill(form, { ...luma, endAt: luma.startAt }, zones)).toEqual({ name: "Kleros Builders Night" });
+    expect(lumaFill(form, { ...luma, endAt: luma.startAt }, zones)).toEqual({
+      name: "Kleros Builders Night",
+      nameFromLuma: "Kleros Builders Night",
+    });
   });
 });
 

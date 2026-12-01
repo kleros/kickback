@@ -210,6 +210,12 @@ export function LumaMatch({
             ? "On Luma, open Guests and export the list (CSV), then choose it here. It adds each guest's name to the guest list and to the record you download. Names and emails stay in this browser only; nothing from the export goes on the blockchain."
             : "On Luma, open Guests and export the list (CSV), then choose it here. Each request is matched by the wallet Luma verified, so you see at once who has a deposit and can copy their emails. Names and emails stay in this browser only; nothing from the export goes on the blockchain."}
         </p>
+        {!ended && (
+          <p className="og-note" data-testid="agent-tip">
+            Tip: checking requests one by one is slow. The easiest way is to let your AI agent do it: give it this page
+            and your Luma event, and it can approve each request as soon as that guest&apos;s deposit shows here.
+          </p>
+        )}
       </div>
       <FilePick
         label="Luma guest export"
@@ -260,8 +266,8 @@ export function LumaMatch({
       )}
       {rows && noWalletCol && (
         <p className="og-err" role="alert" data-testid="luma-no-wallet">
-          This export has no Ethereum wallet column. On the Luma ticket, turn on “Require Ethereum wallet”, then export
-          the guest list again.
+          This export has no Ethereum wallet column. In the Luma event’s Registration settings, set “ETH Address” to
+          Required, then export the guest list again.
         </p>
       )}
       {rows && !noWalletCol && (

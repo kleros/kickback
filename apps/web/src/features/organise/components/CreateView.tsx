@@ -39,7 +39,7 @@ import { ConnectWallet } from "@/components/wallet/ConnectWallet";
 
 import { isShowableTime, joinDateRange, zonedDateText } from "@/utils/time";
 
-import { publicLuma, useLumaDetails } from "@/lib/useLumaDetails";
+import { lumaBasics, publicLuma, useLumaDetails } from "@/lib/useLumaDetails";
 import { useChainTime } from "@/lib/web3/chain-time";
 import { isSendBusy, sentTxStore, useSend, useSendHolder, useSentTx } from "@/lib/web3/send";
 import { useRestoringWallet } from "@/lib/web3/useRestoringWallet";
@@ -106,8 +106,10 @@ function initialForm() {
     zone: "UTC",
     deadlineDays: "7",
     capacity: "",
-    // "1" once the organiser has set the dates or the zone: "Fill from Luma" leaves them as they are
+    // "1" once the organiser has set the dates or the zone (Luma then leaves them as they are); "luma" while Luma's
     datesTyped: "",
+    // the name as Luma gave it, so a different Luma link may replace it while the organiser has not edited it
+    nameFromLuma: "",
   };
 }
 type Form = ReturnType<typeof initialForm>;
@@ -347,22 +349,26 @@ export function CreateScreen() {
     const value = e.currentTarget.value;
     setForm((f) => ({ ...f, [key]: value }));
   };
-  // the dates and zone, once set by the organiser, are theirs: "Fill from Luma" no longer changes them
+  // the dates and zone, once set by the organiser, are theirs: Luma no longer changes them
   const setDate = (key: "start" | "end" | "zone") => (e: { currentTarget: { value: string } }) => {
     const value = e.currentTarget.value;
     setForm((f) => ({ ...f, [key]: value, datesTyped: "1" }));
   };
-  // the event's public details from Luma, for the guest page preview and "Fill from Luma"
+  // the event's details from Luma: the guest page preview (public events), and the name and times for the form
   const lumaLink = useTypedLuma(form.url);
   const lumaQuery = useLumaDetails(lumaLink);
-  const luma = publicLuma(lumaQuery.data);
-  const fill = luma && mounted ? lumaFill(form, luma, zoneList(form.zone)) : null;
+  const basics = lumaBasics(lumaQuery.data);
+  const fill = basics && mounted ? lumaFill(form, basics, zoneList(form.zone)) : null;
   const [filled, setFilled] = useState<string | null>(null);
   useEffect(() => setFilled(null), [lumaLink]);
-  const fillFromLuma = () => {
+  // a pasted Luma link fills the form once, at once: the organiser does not type again what Luma already has, and a
+  // field they clear afterwards stays clear
+  const filledFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!basics || !mounted || !lumaLink || filledFor.current === lumaLink) return;
+    filledFor.current = lumaLink;
     if (!fill) return;
-    // filled dates count as set: a second press never moves them again
-    setForm((f) => ({ ...f, ...fill, ...(fill.start ? { datesTyped: "1" } : {}) }));
+    setForm((f) => ({ ...f, ...fill }));
     const parts = [fill.name && "name", fill.start && "dates", fill.zone && "time zone"].filter(Boolean) as string[];
     const what = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
     // dates Luma gave in a zone this browser does not know are in the form's zone: say which
@@ -371,9 +377,12 @@ export function CreateScreen() {
       form.zone === "UTC" ? "UTC" : form.zone.startsWith("Etc/") ? label : `${form.zone.replace(/_/g, " ")}, ${label}`;
     const zoneNote = fill.start && !fill.zone ? ` The dates are in your chosen time zone (${zoneText}).` : "";
     setFilled(
-      `The ${what} came from Luma.${zoneNote} ${parts.length > 1 || fill.start ? "Check them" : "Check it"} before you create the event.`,
+      `The ${what} ${parts.length > 1 || fill.start ? "were" : "was"} filled from Luma.${zoneNote} You can change ${
+        parts.length > 1 || fill.start ? "them" : "it"
+      }.`,
     );
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when Luma's answer gives something new to fill
+  }, [basics, mounted, lumaLink]);
 
   const asset = form.asset === "ETH" ? { symbol: "ETH", decimals: 18 } : token.data ? token.data : null;
   // many phone keyboards type a decimal comma: "0,01"; a thousands separator ("1,000") is refused instead
@@ -641,19 +650,10 @@ export function CreateScreen() {
                   </span>
                 )}
               </Field>
-              {(fill || filled) && (
-                <div className="og-fill is-full" data-testid="luma-fill">
-                  {fill && (
-                    <Button className="kb-btn is-quiet og-fill-btn" onPress={fillFromLuma}>
-                      Fill from Luma
-                    </Button>
-                  )}
-                  {filled && (
-                    <span className="og-note" role="status">
-                      {filled}
-                    </span>
-                  )}
-                </div>
+              {filled && (
+                <p className="og-note is-full -mt-2.5" role="status" data-testid="luma-fill">
+                  {filled}
+                </p>
               )}
               <Field label="Deposit in">
                 <select className="og-input" value={form.asset} onChange={set("asset")}>

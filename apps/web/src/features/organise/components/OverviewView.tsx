@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { zeroAddress } from "viem";
+import { presenceEventAbi } from "@kickback/contracts";
+import { BATCH_SIZE } from "@kickback/core";
+import { zeroAddress, type Address } from "viem";
+import { usePublicClient } from "wagmi";
 
 import { CopyButton } from "@/components/ui/CopyButton";
 import { GlassCard } from "@/components/ui/GlassCard";
@@ -29,8 +32,8 @@ import { browserZone, eventZone, zoneLabel } from "../model/zone";
 import { tx } from "../operations/tx";
 
 const LUMA_SETUP = [
-  "Copy the guest link and put it in your Luma ticket's description.",
-  "On that Luma ticket, turn on “Require approval” and “Require Ethereum wallet”, and add a required question: “Paste your Kickback deposit link”.",
+  "Copy the guest link and put it in your Luma event's description.",
+  "On Luma, turn on “Require approval”, set “ETH Address” to Required, and add a required question: “Paste your Kickback deposit link”.",
   "Guests deposit, then paste their deposit link in their Luma registration.",
   "Approve each request that has a deposit; you can check them on the Guests tab.",
 ];
@@ -46,6 +49,7 @@ export function OverviewScreen({ court }: { court: string }) {
   const releasedAt = useBlockTime(record.data?.released?.block).data;
   const cancelledAt = useBlockTime(record.data?.cancelled?.block).data;
   const [cancel, setCancel] = useState(false);
+  const client = usePublicClient({ chainId: DEFAULT_CHAIN_ID });
   // the browser refused to copy the guest link: show all of it, to copy by hand
   const [linkCopyFailed, setLinkCopyFailed] = useState(false);
   // the dialog belongs to the wallet that opened it: close it on Disconnect, an account or a network switch
@@ -423,9 +427,48 @@ export function OverviewScreen({ court }: { court: string }) {
       : null;
   const hasDeposits = info.stakerCount > 0;
   const cancelNote = hasDeposits
-    ? `Every guest who still has a deposit can then withdraw it in full on the guest page.${lumaCancel} This cannot be undone.`
+    ? `Every guest gets their full deposit back, checked in or not: right after the cancel, your wallet asks you to confirm one more transaction that sends every deposit back.${lumaCancel} This cannot be undone.`
     : `No guest has a deposit, so nothing needs to be returned.${lumaCancel} This cannot be undone.`;
   const canCancel = event.isOwner && event.onChain && info.phase === 0 && now <= info.claimDeadline;
+  // after a cancel: every guest who still has a deposit gets it sent back (up to BATCH_SIZE at once; the Payout tab
+  // sends the rest of a very large event)
+  const refundEveryone = () => {
+    let sentTo = 0;
+    event.run(
+      "Refund",
+      async () => {
+        if (!client) throw new Error("The network could not be read. Send the refunds on the Payout tab.");
+        const stakers = (await client.readContract({
+          address: info.contract,
+          abi: presenceEventAbi,
+          functionName: "stakers",
+        })) as readonly Address[];
+        const owed = await Promise.all(
+          stakers.map((a) =>
+            client.readContract({
+              address: info.contract,
+              abi: presenceEventAbi,
+              functionName: "claimable",
+              args: [a],
+            }),
+          ),
+        );
+        const due = stakers.filter((_, i) => {
+          const [amount, eth] = owed[i] as readonly [bigint, bigint];
+          return amount > 0n || eth > 0n;
+        });
+        if (!due.length) throw new Error("Every guest has already taken their deposit back. Nothing was sent.");
+        const batch = due.slice(0, BATCH_SIZE);
+        sentTo = batch.length;
+        return tx.distribute(info.contract, batch);
+      },
+      () =>
+        `Every deposit was sent back (${sentTo} ${sentTo === 1 ? "guest" : "guests"}). A wallet that refused its payment keeps it on the guest page, and the Payout tab shows anyone still owed.`,
+      undefined,
+      undefined,
+      { pending: "Sending every deposit back… Waiting for confirmation." },
+    );
+  };
   return (
     <div className="flex flex-col gap-6" data-testid="overview">
       <div className="flex flex-col gap-1">
@@ -464,7 +507,9 @@ export function OverviewScreen({ court }: { court: string }) {
             ))}
             <li className="og-step">
               <span className="og-step-n">!</span>
-              <span>On the day, check every guest in on Luma: only checked-in guests count as attendees.</span>
+              <span>
+                On the event day, check in every guest on Luma: only checked-in guests count as verified attendees.
+              </span>
             </li>
           </ol>
         )}
@@ -487,7 +532,7 @@ export function OverviewScreen({ court }: { court: string }) {
             <Link href={paths.organise.getHref()} className="kb-link kb-tap">
               Manage your events
             </Link>{" "}
-            and connect this event&apos;s organiser wallet.
+            and connect the wallet that you created this event with.
           </p>
         )}
       </GlassCard>
@@ -674,9 +719,10 @@ export function OverviewScreen({ court }: { court: string }) {
               "Cancel",
               () => tx.cancel(info.contract),
               hasDeposits
-                ? `The event is cancelled. Guests can now withdraw their deposits.${lumaCancel}`
-                : `The event is cancelled. No guest has a deposit to withdraw.${lumaCancel}`,
-              undefined,
+                ? `The event is cancelled. Confirm the next transaction in your wallet to send every deposit back.${lumaCancel}`
+                : `The event is cancelled. No guest has a deposit to return.${lumaCancel}`,
+              // her rule: a cancelled event gives every deposit back at once, so the refunds follow the cancel
+              hasDeposits ? () => setTimeout(refundEveryone, 0) : undefined,
               {
                 NotOpen:
                   "The event was already cancelled, or its attendance list was closed, perhaps from another tab or device. Nothing was sent. The page above updates once that is confirmed.",

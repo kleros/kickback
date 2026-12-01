@@ -50,7 +50,16 @@ export interface LumaDetails {
   moreHosts: number;
   venue: LumaVenue | null;
 }
-export type LumaResult = { visibility: "public"; details: LumaDetails } | { visibility: "private" };
+/** What any holder of the link sees on Luma even for a private event: only for filling in the create form. */
+export interface LumaBasics {
+  name: string | null;
+  /** Unix seconds. */
+  startAt: number | null;
+  endAt: number | null;
+  timezone: string | null;
+}
+export type LumaResult =
+  { visibility: "public"; details: LumaDetails } | { visibility: "private"; basics?: LumaBasics };
 
 export const LUMA_LIMITS = { depth: 20, blocks: 200, chars: 6000, nodes: 20_000, hosts: 8 } as const;
 const IMAGE_PROXY = "/api/preview/image?url=";
@@ -244,7 +253,17 @@ export function parseLuma(json: unknown): LumaResult {
     throw new Error("Not a Luma event.");
   const data = json.data;
   const event = data.event as Record<string, unknown>;
-  if (event.visibility !== "public") return { visibility: "private" };
+  // a private event: only the name and times (shown on its Luma page to anyone with the link), for the create form
+  if (event.visibility !== "public")
+    return {
+      visibility: "private",
+      basics: {
+        name: cleanLine(event.name, 200),
+        startAt: unix(event.start_at),
+        endAt: unix(event.end_at),
+        timezone: zone(event.timezone),
+      },
+    };
   const hosts: LumaHost[] = [];
   let moreHosts = 0;
   for (const host of Array.isArray(data.hosts) ? data.hosts.slice(0, 500) : []) {
@@ -317,7 +336,21 @@ const proxied = (v: unknown) => {
 
 /** The site's /api/luma answer, checked again in the browser: anything unexpected is dropped. */
 export function readLumaResult(data: unknown): LumaResult {
-  if (!isObject(data) || data.visibility !== "public" || !isObject(data.details)) return { visibility: "private" };
+  if (!isObject(data)) return { visibility: "private" };
+  if (data.visibility !== "public" || !isObject(data.details)) {
+    const b = data.visibility === "private" && isObject(data.basics) ? data.basics : null;
+    return b
+      ? {
+          visibility: "private",
+          basics: {
+            name: cleanLine(b.name, 200),
+            startAt: num(b.startAt),
+            endAt: num(b.endAt),
+            timezone: zone(b.timezone),
+          },
+        }
+      : { visibility: "private" };
+  }
   const d = data.details;
   const description: LumaBlock[] = [];
   for (const b of Array.isArray(d.description) ? d.description.slice(0, LUMA_LIMITS.blocks) : []) {

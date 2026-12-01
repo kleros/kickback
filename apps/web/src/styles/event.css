@@ -944,26 +944,21 @@
   grid-template-columns: minmax(0, 1fr);
 }
 /*
- * the card stays in view beside the details only when the window is tall enough for all of it (the tallest usual card,
- * contract details open, is about 722px, plus the header and margins); on a shorter window, or when the card grows
- * past that (contract details open with an error, or the receipt with its details open), it scrolls with the page
- * so every line of it can be read
+ * on a laptop the title and deposit card stay in view beside the details at any window height (her rule: guests
+ * reading the explanation still see the card and the wallet); a card taller than the window scrolls inside itself
  */
-@media (min-width: 1024px) and (min-height: 860px) {
+@media (min-width: 1024px) {
   .ev-side {
     position: sticky;
     top: calc(var(--kb-header-h) + 24px);
-  }
-  .ev-side:has([aria-expanded="true"]):has(.tk-slot .err),
-  .ev-side:has(.receipt-extras > *):has([aria-expanded="true"]) {
-    position: static;
-  }
-}
-/* after a deposit the card and its receipt (about 610px) are shorter: they stay in view on a laptop window too */
-@media (min-width: 1024px) and (min-height: 760px) {
-  .ev-side:has(.receipt-extras > *):not(:has([aria-expanded="true"])) {
-    position: sticky;
-    top: calc(var(--kb-header-h) + 24px);
+    /* a short laptop window: the card scrolls inside itself, so it stays beside the explanation */
+    max-height: calc(100dvh - var(--kb-header-h) - 48px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    /* room for the card's shadow and focus rings inside the scroll box */
+    padding: 4px 24px 40px;
+    margin: -4px -24px -40px;
   }
 }
 @media (min-width: 1024px) {
