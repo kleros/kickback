@@ -22,7 +22,7 @@ test("the landing loads, links to create, and a mock account connects", async ({
   await wallet.connect("alice");
   await expect(page.getByText(shortenAddress(MOCK_ACCOUNTS.alice))).toBeVisible();
   await expect(page.getByTestId("home-event")).not.toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Events you organized" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Events you organised" })).toBeVisible();
   await expect(headerConnect).toHaveCount(0);
 
   // the header chip opens a menu that disconnects
