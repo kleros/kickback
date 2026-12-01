@@ -50,7 +50,7 @@ function Card({ state }: { state: GalleryState }) {
       />
       <ReceiptExtras
         view={view}
-        text="I just put down a refundable deposit for Builders' Dinner. Join me: https://luma.com/example"
+        text="🎟 I just put down a refundable deposit for Builders' Dinner!!! Join me: https://luma.com/example"
         luma="https://luma.com/example"
         guestLink={`/event/${VERIFIED.contract}`}
       />
