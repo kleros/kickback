@@ -37,3 +37,17 @@ test("account keys and addresses have not drifted apart", () => {
     expect(privateKeyToAddress(privateKey)).toBe(MOCK_ACCOUNTS[name as MockAccountName]);
   }
 });
+
+test("a wallet with no events is asked to create one", async ({ page, wallet }) => {
+  await page.goto("/");
+  await wallet.connect("0x000000000000000000000000000000000000dEaD");
+  const empty = page.getByTestId("home-no-events");
+  await expect(empty).toContainText("No events created from this wallet yet.");
+  await expect(empty.getByRole("link", { name: "Create an event" })).toHaveAttribute("href", "/organise/new");
+  // a test wallet does not survive a reload: connect it again on Manage your events
+  await page.goto("/organise");
+  await wallet.connect("0x000000000000000000000000000000000000dEaD");
+  const mine = page.getByTestId("wallet-events");
+  await expect(mine).toContainText("No events created from this wallet yet.");
+  await expect(mine.getByRole("link", { name: "Create an event" })).toHaveAttribute("href", "/organise/new");
+});

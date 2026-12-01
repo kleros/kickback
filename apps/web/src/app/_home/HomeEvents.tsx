@@ -37,9 +37,31 @@ export function HomeEvents() {
           </div>
         </div>
       )}
-      {address && rows.length === 0 && !mine.isLoading && (
+      {address && mine.isLoading && (
+        <div className="home-empty-panel" aria-live="polite">
+          <p className="home-empty">Looking for events created from this wallet…</p>
+        </div>
+      )}
+      {address && mine.isError && (
         <div className="home-empty-panel">
-          <p className="home-empty">No events created yet. Guests find each event on Luma.</p>
+          <p className="home-empty" role="alert">
+            Your events could not be loaded.
+          </p>
+          <div className="home-connect">
+            <button type="button" className="kb-btn is-quiet" onClick={() => void mine.refetch()}>
+              Try again
+            </button>
+          </div>
+        </div>
+      )}
+      {address && mine.isSuccess && rows.length === 0 && (
+        <div className="home-empty-panel" data-testid="home-no-events">
+          <p className="home-empty">No events created from this wallet yet. Guests find each event on Luma.</p>
+          <div className="home-connect">
+            <Link href={paths.organiseNew.getHref()} className="kb-btn">
+              Create an event
+            </Link>
+          </div>
         </div>
       )}
       {rows.length > 0 && (

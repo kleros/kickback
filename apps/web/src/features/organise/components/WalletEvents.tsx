@@ -12,7 +12,6 @@ import { shortenAddress } from "@/utils/address";
 
 import { useRestoringWallet } from "@/lib/web3/useRestoringWallet";
 
-import { DEFAULT_CHAIN } from "@/config/chains";
 import { paths } from "@/config/paths";
 
 import { useMyEvents } from "../hooks/useMyEvents";
@@ -55,7 +54,16 @@ export function WalletEvents({
   // query disabled (no protocol on this chain): nothing to list
   else if (!mine.data) return null;
   else if (!events.length)
-    body = <p className="og-note">This wallet does not organise any events on {DEFAULT_CHAIN.name}.</p>;
+    body = (
+      <>
+        <p className="og-note">No events created from this wallet yet.</p>
+        <div className="og-actions">
+          <Link className="kb-btn" href={paths.organiseNew.getHref()}>
+            Create an event
+          </Link>
+        </div>
+      </>
+    );
   else if (renderEvents) body = renderEvents(events);
   else
     body = (
