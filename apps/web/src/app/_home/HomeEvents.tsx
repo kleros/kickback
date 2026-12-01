@@ -44,7 +44,7 @@ export function HomeEvents() {
       )}
       {rows.length > 0 && (
         <>
-          <h3 className="home-eyebrow home-mine">Events you organised</h3>
+          <h3 className="home-eyebrow home-mine">Events you organized</h3>
           <EventsList
             rows={rows}
             hrefOf={(row) => paths.organiseEvent.getHref(row.contract)}

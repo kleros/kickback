@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { useAccount } from "wagmi";
+
+import { ConnectWallet } from "@/components/wallet/ConnectWallet";
 import { WalletChip } from "@/components/wallet/WalletChip";
+
+import { useRestoringWallet } from "@/lib/web3/useRestoringWallet";
 
 import { isSepolia } from "@/config/chains";
 import { paths } from "@/config/paths";
@@ -50,10 +55,19 @@ export function Header() {
           >
             <GitHubIcon />
           </a>
+          <HeaderConnect />
           <WalletChip />
           <ThemeToggle />
         </div>
       </div>
     </header>
   );
+}
+
+/** Connect wallet in the header while no wallet is connected; the wallet chip takes its place once one is. */
+function HeaderConnect() {
+  const { isConnected } = useAccount();
+  const restoring = useRestoringWallet();
+  if (isConnected || restoring) return null;
+  return <ConnectWallet text="Connect wallet" className="kb-header-connect" />;
 }

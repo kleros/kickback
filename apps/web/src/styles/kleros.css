@@ -106,15 +106,18 @@
     white-space: nowrap;
   }
   /* GitHub stays on phones: with a wallet chip in the header, the wordmark takes its compact form instead */
-  .kb-header-row:has(.kb-wallet-chip) .kb-brand-sep {
+  .kb-header-row:has(.kb-wallet-chip) .kb-brand-sep,
+  .kb-header-row:has(.kb-header-connect) .kb-brand-sep {
     display: none;
   }
-  .kb-header-row:has(.kb-wallet-chip) .kb-brand-logo {
+  .kb-header-row:has(.kb-wallet-chip) .kb-brand-logo,
+  .kb-header-row:has(.kb-header-connect) .kb-brand-logo {
     aspect-ratio: 1;
     -webkit-mask-image: url(/img/kleros-symbol.svg);
     mask-image: url(/img/kleros-symbol.svg);
   }
-  .kb-header-row:has(.kb-wallet-chip) .kb-test-pill {
+  .kb-header-row:has(.kb-wallet-chip) .kb-test-pill,
+  .kb-header-row:has(.kb-header-connect) .kb-test-pill {
     display: none;
   }
 }
@@ -334,4 +337,57 @@ button.kb-wallet-chip {
 #main:focus,
 #main h1:focus {
   outline: none;
+}
+
+/* Connect wallet in the header: chip-sized, beside GitHub */
+.kb-header-right .kb-btn.kb-header-connect {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
+  gap: 6px;
+  white-space: nowrap;
+  flex: none;
+}
+/* small phones: the wordmark takes two lines and the header buttons tighten, so all four fit at 320px */
+@media (max-width: 400px) {
+  .kb-header-row:has(.kb-header-connect) .kb-brand-name {
+    white-space: normal;
+    width: 4.6em;
+    font-size: 1rem;
+    line-height: 1.05;
+  }
+  .kb-header-row:has(.kb-header-connect) .kb-wordmark {
+    gap: 8px;
+  }
+  .kb-header-right:has(.kb-header-connect) {
+    gap: 6px;
+  }
+  .kb-header-right:has(.kb-header-connect) .kb-icon-link,
+  .kb-header-right:has(.kb-header-connect) .kb-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .kb-header-right .kb-btn.kb-header-connect {
+    height: 34px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 340px) {
+  .kb-header-row:has(.kb-header-connect) {
+    gap: 8px;
+  }
+  .kb-header-right:has(.kb-header-connect) {
+    gap: 4px;
+  }
+  .kb-header-right:has(.kb-header-connect) .kb-icon-link,
+  .kb-header-right:has(.kb-header-connect) .kb-icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+  .kb-header-right .kb-btn.kb-header-connect {
+    height: 32px;
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
 }

@@ -14,11 +14,16 @@ test("the landing loads, links to create, and a mock account connects", async ({
   // no public events: a visitor without a wallet sees none
   await expect(page.getByText(/Connect the wallet you created your events with/)).toBeVisible();
   await expect(page.getByTestId("home-event")).toHaveCount(0);
+  // the header offers Connect wallet beside GitHub while no wallet is connected
+  const headerConnect = page.getByRole("banner").getByRole("button", { name: "Connect wallet", exact: true });
+  await expect(headerConnect).toBeVisible();
 
   // alice deployed the suite's event, so it shows as her own record once she connects
   await wallet.connect("alice");
   await expect(page.getByText(shortenAddress(MOCK_ACCOUNTS.alice))).toBeVisible();
   await expect(page.getByTestId("home-event")).not.toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Events you organized" })).toBeVisible();
+  await expect(headerConnect).toHaveCount(0);
 
   // the header chip opens a menu that disconnects
   await page.getByTestId("wallet-chip").click();
