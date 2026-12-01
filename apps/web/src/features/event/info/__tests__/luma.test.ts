@@ -1,7 +1,16 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { blocksText, cutBlocks, LUMA_LIMITS, parseDescription, readLumaResult, type LumaResult } from "@/lib/luma";
+import {
+  blocksText,
+  cutBlocks,
+  LUMA_LIMITS,
+  openingBlocks,
+  openingText,
+  parseDescription,
+  readLumaResult,
+  type LumaResult,
+} from "@/lib/luma";
 
 import { clearLumaMemo, fetchLuma, lumaApiCheck, lumaApiUrl, lumaDetails, lumaSlug, parseLuma } from "../luma";
 import type { PreviewTransport } from "../preview";
@@ -398,5 +407,40 @@ describe("numbered lists", () => {
     });
     if (forged.visibility !== "public") throw new Error("expected public");
     expect(forged.details.description).toEqual([{ kind: "p", content: [{ text: "a" }] }]);
+  });
+});
+
+describe("the description's opening", () => {
+  const p = (...content: { text: string; href?: string; bold?: true }[]) => ({ kind: "p" as const, content });
+  const LINK = "https://kickback.kleros.io/event/0xb09baac512ba7d24541bb98a52bd01888b2778f7";
+
+  it("keeps only the first paragraph, skipping headings and the deposit line", () => {
+    const blocks = [
+      { kind: "h" as const, content: [{ text: "About" }] },
+      p({ text: "To register, send the refundable deposit here: " }, { text: LINK, href: LINK }),
+      p({ text: "An evening of demos." }),
+      p({ text: "More later." }),
+    ];
+    expect(openingBlocks(blocks)).toEqual([p({ text: "An evening of demos." })]);
+  });
+
+  it("cuts a long opening at its last full sentence, keeping links and bold", () => {
+    const first = "A".repeat(200) + ". ";
+    const out = openingBlocks([p({ text: first }, { text: "B".repeat(300), bold: true }, { text: ". End." })], 360);
+    expect(blocksText(out)).toBe("A".repeat(200) + ".");
+  });
+
+  it("cuts at a word with … when there is no sentence end", () => {
+    const out = openingBlocks([p({ text: "word ".repeat(100) })], 40);
+    expect(blocksText(out)).toBe("word word word word word word word word…");
+  });
+
+  it("is empty when the description is only the deposit line", () => {
+    expect(openingBlocks([p({ text: `To register, send the refundable deposit here: ${LINK}` })])).toEqual([]);
+    expect(openingText(`Then paste your deposit link into the registration question in Luma.`)).toBe("");
+  });
+
+  it("takes a plain description's first paragraph", () => {
+    expect(openingText(`\n\nFirst paragraph,\nstill first.\n\nSecond.`)).toBe("First paragraph,\nstill first.");
   });
 });

@@ -78,6 +78,13 @@ test("organiser creates, guests deposit, Luma check-ins pick who came, a challen
   await page.waitForURL(/\/organise\/0x[0-9a-fA-F]{40}$/, { timeout: 60_000 });
   const contract = page.url().split("/").pop() as Address;
   await expect(page.getByTestId("event-name")).toHaveText("Proof of Presence test");
+  // the Luma description lines carry this event's guest link, shown whole
+  await expect(page.getByTestId("luma-description")).toContainText(
+    `To register, send the refundable deposit here: ${new URL(page.url()).origin}/event/${contract}`,
+  );
+  await expect(page.getByTestId("luma-description")).toContainText(
+    "Then paste your deposit link into the registration question in Luma.",
+  );
   await shot(page, "02-organiser-overview");
   await page.goto("/organise");
   await shot(page, "02b-organise-your-events");

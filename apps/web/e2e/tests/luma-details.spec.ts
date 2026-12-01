@@ -12,7 +12,7 @@ const GUEST = "0x90F79bf6EB2c4f870365E785982E1f101E93b906";
 
 const PRIVATE_NOTE = "This Luma event is private";
 
-/** The public fixture with 12 hosts and a description long enough for "Read more". */
+/** The public fixture with 12 hosts and a long description (only its opening is shown). */
 function bigLuma() {
   const raw = structuredClone(lumaPublicFull) as unknown as {
     data: { hosts: unknown[]; description_mirror: { content: unknown[] } };
@@ -165,7 +165,7 @@ test.describe("Luma details shown as Luma shows them", () => {
 
 test.describe("phone tap areas in the Luma details", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-  test("Read more and Open in Maps are at least 44px tall to a finger", async ({ page }) => {
+  test("Open in Maps is at least 44px tall to a finger", async ({ page }) => {
     await routeLuma(page, { body: bigLuma() });
     await page.goto(`/event/${suiteEvent().contract}`);
     const tapHeight = (sel: string) =>
@@ -174,8 +174,6 @@ test.describe("phone tap areas in the Luma details", () => {
         const extra = after.content === "none" ? 0 : -parseFloat(after.top) - parseFloat(after.bottom);
         return el.getBoundingClientRect().height + extra;
       });
-    await page.getByRole("button", { name: "Read more" }).scrollIntoViewIfNeeded();
-    expect(await tapHeight(".ed-more")).toBeGreaterThanOrEqual(44);
     await page.getByTestId("event-venue").scrollIntoViewIfNeeded();
     expect(await tapHeight(".ed-maps")).toBeGreaterThanOrEqual(44);
   });

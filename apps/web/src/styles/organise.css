@@ -1004,6 +1004,16 @@
   width: 32px;
   height: 32px;
 }
+/* the description lines are shown whole and wrap, so the organiser can read what they paste */
+.og-linkbox > code.og-luma-text {
+  align-self: stretch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+.og-linkbox:has(.og-luma-text) {
+  align-items: flex-start;
+}
 
 /* ---------- door check ---------- */
 .og-check-row {

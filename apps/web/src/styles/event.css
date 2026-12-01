@@ -718,11 +718,6 @@
 .ed-description a {
   overflow-wrap: anywhere;
 }
-.ed-more {
-  /* 12px: room for the phone tap area (kb-tap) above it without covering the last line */
-  margin-top: 12px;
-  align-self: flex-start;
-}
 .ed-hosts,
 .ed-links {
   display: flex;

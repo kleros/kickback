@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { KickbackEvent } from "../../api/useEvent";
@@ -58,8 +57,9 @@ describe("event details from Luma", () => {
     expect(link).toHaveAttribute("href", "https://docs.kleros.io");
     expect(link).toHaveAttribute("rel", "noopener noreferrer nofollow");
     expect(link).toHaveAttribute("target", "_blank");
-    expect(within(details).getByRole("heading", { level: 3, name: "Schedule" })).toBeVisible();
-    expect(within(details).getAllByRole("listitem")).toHaveLength(2);
+    // only the opening paragraph: the schedule and the rest of the story stay on Luma
+    expect(within(details).queryByRole("heading", { level: 3, name: "Schedule" })).toBeNull();
+    expect(within(details).queryAllByRole("listitem")).toHaveLength(0);
     const hosts = within(details).getByLabelText("Hosts");
     expect(hosts).toHaveTextContent("Kleros | Events");
     expect(hosts.querySelector("img")?.getAttribute("src")).toMatch(
@@ -119,18 +119,16 @@ describe("event details from Luma", () => {
     expect(within(venue).queryByRole("link")).toBeNull();
   });
 
-  it("cuts a long description and opens it on Read more", async () => {
+  it("shows only the description's opening paragraph, whole, with no Read more", async () => {
     const long = structuredClone(lumaPublicFull);
     (long.data.description_mirror.content as unknown[]).push({
       type: "paragraph",
       content: [{ type: "text", text: "word ".repeat(80) + "END" }],
     });
     show(answer(parseLuma(long)));
-    const more = await screen.findByRole("button", { name: "Read more" });
+    await screen.findByTestId("event-venue");
     expect(screen.getByTestId("event-details")).not.toHaveTextContent("END");
-    await userEvent.click(more);
-    expect(screen.getByTestId("event-details")).toHaveTextContent("END");
-    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByRole("button", { name: /Read more|Show less/ })).toBeNull();
   });
 
   it("holds the poster's place while loading, then shows the same Luma card only for a private event or an error", async () => {

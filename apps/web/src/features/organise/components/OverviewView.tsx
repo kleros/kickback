@@ -31,8 +31,11 @@ import { assetText, exactAssetText, TYPED_WORDS, when } from "../model/view";
 import { browserZone, eventZone, zoneLabel } from "../model/zone";
 import { tx } from "../operations/tx";
 
+/** The lines for the Luma event's description: guests read them on Luma before they deposit. */
+export const lumaDescription = (guestLink: string) =>
+  `To register, send the refundable deposit here: ${guestLink}\n\nThen paste your deposit link into the registration question in Luma.`;
+
 const LUMA_SETUP = [
-  "Copy the guest link and put it in your Luma event's description.",
   "On Luma, turn on “Require approval”, set “ETH Address” to Required, and add a required question: “Paste your Kickback deposit link”.",
   "Guests deposit, then paste their deposit link in their Luma registration.",
   "Approve each request that has a deposit; you can check them on the Guests tab.",
@@ -499,9 +502,19 @@ export function OverviewScreen({ court }: { court: string }) {
         )}
         {phase === "Deposits open" && (
           <ol className="og-steps" aria-label="Set up Luma">
+            <li className="og-step" data-testid="luma-description">
+              <span className="og-step-n">1</span>
+              <span className="flex min-w-0 flex-1 flex-col gap-2">
+                <span>Put these lines in your Luma event&apos;s description:</span>
+                <span className="og-linkbox">
+                  <code className="og-luma-text">{lumaDescription(guestLink)}</code>
+                  <CopyButton value={lumaDescription(guestLink)} label="Copy description lines" />
+                </span>
+              </span>
+            </li>
             {LUMA_SETUP.map((text, i) => (
               <li key={text} className="og-step">
-                <span className="og-step-n">{i + 1}</span>
+                <span className="og-step-n">{i + 2}</span>
                 <span>{text}</span>
               </li>
             ))}

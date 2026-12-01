@@ -17,7 +17,7 @@ import {
   type EventLink,
   type RegistrationPreview,
 } from "@/lib/event-details";
-import { blocksText, cutBlocks, type LumaBlock, type LumaInline, type LumaVenue } from "@/lib/luma";
+import { blocksText, openingBlocks, openingText, type LumaBlock, type LumaInline, type LumaVenue } from "@/lib/luma";
 
 export interface EventDetailsProps {
   details: EventDetailsData;
@@ -88,36 +88,15 @@ function Blocks({ blocks }: { blocks: LumaBlock[] }) {
   );
 }
 
+/** Only the description's opening paragraph, shown in full: the whole story stays on Luma. */
 function Description({ description }: { description: EventDescription }) {
-  // a long description is cut at the last space before 240 characters, then shown whole on "Read more"
-  const [more, setMore] = useState(false);
-  let short: ReactNode;
-  let full: ReactNode;
-  let long: boolean;
-  if (typeof description === "string") {
-    const cut = description.length > 240 ? description.slice(0, 241).search(/\s\S*$/) : -1;
-    long = cut > 0;
-    full = <p>{description}</p>;
-    short = long ? <p>{`${description.slice(0, cut).trimEnd()}…`}</p> : full;
-  } else {
-    const cut = cutBlocks(description, 240);
-    long = cut.cut;
-    full = <Blocks blocks={description} />;
-    short = long ? <Blocks blocks={cut.blocks} /> : full;
-  }
-  return (
-    <div className={typeof description === "string" ? "ed-description" : "ed-description is-rich"}>
-      {long && !more ? short : full}
-      {long && (
-        <button
-          type="button"
-          className="kb-link kb-tap ed-more"
-          aria-expanded={more}
-          onClick={() => setMore((v) => !v)}
-        >
-          {more ? "Show less" : "Read more"}
-        </button>
-      )}
+  return typeof description === "string" ? (
+    <div className="ed-description">
+      <p>{description}</p>
+    </div>
+  ) : (
+    <div className="ed-description is-rich">
+      <Blocks blocks={description} />
     </div>
   );
 }
@@ -224,7 +203,9 @@ export function EventDetailsView({
   const isLuma = !!shown && /^(?:www\.)?(?:lu\.ma|luma\.com)$/.test(shown.domain);
   const registration = isLuma ? shown : null;
   const title = details.title ?? details.name;
-  const hasDescription = typeof description === "string" ? !!description : !!blocksText(description).trim();
+  // only the opening paragraph: Luma descriptions are long, and the rest is one tap away on Luma
+  const opening = typeof description === "string" ? openingText(description) : openingBlocks(description);
+  const hasDescription = typeof opening === "string" ? !!opening : !!blocksText(opening).trim();
   if (
     !title &&
     !details.when &&
@@ -278,7 +259,7 @@ export function EventDetailsView({
           </GlassCard>
         )}
         {!title && !coverUrl && details.when && <p>{details.when}</p>}
-        {hasDescription && <Description description={description} />}
+        {hasDescription && <Description description={opening} />}
         {details.hosts.length > 0 && (
           <div className="ed-hosts" aria-label="Hosts">
             <span className="ed-label">Hosted by</span>

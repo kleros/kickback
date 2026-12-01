@@ -296,6 +296,61 @@ export function blocksText(blocks: LumaBlock[]): string {
   return blocks.map((b) => b.content.map((r) => r.text).join("")).join("\n");
 }
 
+/** The organiser's own "send the deposit here" line: guests are already on that page, so it is never shown back. */
+const DEPOSIT_LINE = /refundable deposit here|deposit link into the registration|\/event\/0x[0-9a-f]{40}/i;
+
+/** A paragraph cut at its last full sentence before `max` characters, or at a word with "…" when it has none. */
+function cutText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max + 1);
+  const end = Math.max(...[". ", "! ", "? ", ".\n", "!\n", "?\n"].map((stop) => head.lastIndexOf(stop)));
+  if (end >= max / 3) return head.slice(0, end + 1);
+  const space = head.search(/\s\S*$/);
+  return `${head.slice(0, space > 0 ? space : max).trimEnd()}…`;
+}
+
+/**
+ * The description's opening: its first paragraph, cut at a full sentence when it runs past `max` characters. Luma
+ * descriptions are long, so the event page shows only how the event is introduced; the rest stays on Luma. Headings,
+ * lists and the organiser's "send the deposit here" line are skipped.
+ */
+export function openingBlocks(blocks: LumaBlock[], max = 360): LumaBlock[] {
+  const lines = (b: LumaBlock) => b.content.map((r) => r.text).join("");
+  const first =
+    blocks.find((b) => b.kind === "p" && lines(b).trim() && !DEPOSIT_LINE.test(blocksHrefs(b))) ??
+    blocks.find((b) => lines(b).trim() && !DEPOSIT_LINE.test(blocksHrefs(b)));
+  if (!first) return [];
+  const text = lines(first);
+  const cut = cutText(text, max);
+  if (cut === text) return [{ ...first, kind: "p" }];
+  const content: LumaInline[] = [];
+  let left = cut.endsWith("…") ? cut.length - 1 : cut.length;
+  for (const run of first.content) {
+    if (left <= 0) break;
+    content.push(run.text.length <= left ? run : { ...run, text: run.text.slice(0, left) });
+    left -= run.text.length;
+  }
+  if (cut.endsWith("…")) {
+    const last = content[content.length - 1]!;
+    content[content.length - 1] = { ...last, text: `${last.text.trimEnd()}…` };
+  }
+  return [{ kind: "p", content }];
+}
+
+/** A block's text with its links, so the deposit line is found whether it is written out or linked. */
+function blocksHrefs(block: LumaBlock): string {
+  return block.content.map((r) => `${r.text} ${r.href ?? ""}`).join("");
+}
+
+/** The opening paragraph of a plain-text description, the same way as `openingBlocks`. */
+export function openingText(text: string, max = 360): string {
+  const first = text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .find((p) => p && !DEPOSIT_LINE.test(p));
+  return first ? cutText(first, max) : "";
+}
+
 /**
  * The first `max` characters of the description, cut at the last space before it and marked with "…", or the
  * whole description when it is short enough.
