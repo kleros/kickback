@@ -159,9 +159,10 @@
 }
 
 /* events: one column on a phone, then as many card columns as fit; one event keeps a card width */
+/* one event per row across the whole width: a long row on a laptop, a short card on a phone */
 .home-events {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px 12px;
 }
 .home-event {
