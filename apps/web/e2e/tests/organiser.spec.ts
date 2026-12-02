@@ -90,12 +90,18 @@ test("organiser creates, guests deposit, Luma check-ins pick who came, a challen
   // nothing else reminds the organiser to come back after the event: a calendar entry does
   const reminder = page.getByTestId("calendar-reminder");
   await expect(reminder).toContainText("After the event: confirm who came");
+  // the organiser's own calendar opens with the entry filled in: Google, Outlook, or a file for Apple
+  const google = reminder.getByRole("link", { name: "Add to Google Calendar" }).first();
+  const href = new URL((await google.getAttribute("href"))!);
+  expect(href.origin).toBe("https://calendar.google.com");
+  expect(href.searchParams.get("text")).toBe("Kickback: confirm who came at Proof of Presence test");
+  expect(await google.getAttribute("target")).toBe("_blank");
+  await expect(reminder.getByRole("link", { name: "Outlook" }).first()).toBeVisible();
   const [ics] = await Promise.all([
     page.waitForEvent("download"),
-    reminder.getByRole("button", { name: "Add to my calendar" }).click(),
+    reminder.getByRole("button", { name: /Apple Calendar or another app/ }).click(),
   ]);
   expect(ics.suggestedFilename()).toBe("kickback-confirm-who-came.ics");
-  await expect(reminder.getByRole("button", { name: "Download the reminder again" })).toBeVisible();
   await shot(page, "02-organiser-overview");
   await page.goto("/organise");
   await shot(page, "02b-organise-your-events");

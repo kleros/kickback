@@ -1289,3 +1289,17 @@
   font-size: 14px;
   line-height: 20px;
 }
+.og-cal-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.og-cal-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.og-cal-file {
+  align-self: flex-start;
+  font-size: 14px;
+}

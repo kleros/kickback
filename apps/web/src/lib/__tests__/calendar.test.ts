@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { calendarFile } from "../calendar";
+import { calendarFile, googleCalendarUrl, outlookCalendarUrl } from "../calendar";
 
 describe("calendar reminder", () => {
   const entry = {
@@ -26,5 +26,18 @@ describe("calendar reminder", () => {
     const ics = calendarFile([entry], 1796100000).replace(/\r\n /g, "");
     expect(ics).toContain("SUMMARY:Kickback: confirm who came at Dinner\\, on chain\\; again");
     expect(ics).toContain("Line one\\nLine two\\n\\nhttps://kickback.kleros.io/organise/0xabc");
+  });
+
+  it("opens Google Calendar and Outlook with the entry filled in", () => {
+    const g = new URL(googleCalendarUrl(entry));
+    expect(g.origin).toBe("https://calendar.google.com");
+    expect(g.searchParams.get("action")).toBe("TEMPLATE");
+    expect(g.searchParams.get("dates")).toBe("20261201T133000Z/20261201T143000Z");
+    expect(g.searchParams.get("text")).toBe(entry.title);
+    expect(g.searchParams.get("details")).toContain(entry.url);
+    const o = new URL(outlookCalendarUrl(entry));
+    expect(o.hostname).toBe("outlook.live.com");
+    expect(o.searchParams.get("startdt")).toBe("2026-12-01T13:30:00Z");
+    expect(o.searchParams.get("subject")).toBe(entry.title);
   });
 });

@@ -9,6 +9,8 @@ export interface CalendarReminder {
   end: number;
   description: string;
   url: string;
+  /** When it falls, in a few words ("When the event ends"). */
+  label?: string;
 }
 
 const stamp = (s: number) =>
@@ -86,4 +88,29 @@ export function downloadReminder(entries: readonly CalendarReminder[], fileName:
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Google Calendar's own "add event" page, filled in: the person saves it there with one tap. */
+export function googleCalendarUrl(r: CalendarReminder): string {
+  const q = new URLSearchParams({
+    action: "TEMPLATE",
+    text: r.title,
+    dates: `${stamp(r.start)}/${stamp(Math.max(r.end, r.start + 60))}`,
+    details: `${r.description}\n\n${r.url}`,
+  });
+  return `https://calendar.google.com/calendar/render?${q.toString()}`;
+}
+
+/** Outlook on the web's "new event" page, filled in. */
+export function outlookCalendarUrl(r: CalendarReminder): string {
+  const iso = (t: number) => new Date(t * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const q = new URLSearchParams({
+    path: "/calendar/action/compose",
+    rru: "addevent",
+    subject: r.title,
+    startdt: iso(r.start),
+    enddt: iso(Math.max(r.end, r.start + 60)),
+    body: `${r.description}\n\n${r.url}`,
+  });
+  return `https://outlook.live.com/calendar/0/deeplink/compose?${q.toString()}`;
 }

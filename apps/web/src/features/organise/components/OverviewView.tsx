@@ -15,7 +15,7 @@ import { NumberPop } from "@/components/ui/NumberPop";
 
 import { spanText, zonedDateText } from "@/utils/time";
 
-import { downloadReminder } from "@/lib/calendar";
+import { downloadReminder, googleCalendarUrl, outlookCalendarUrl } from "@/lib/calendar";
 import { useBlockTime } from "@/lib/web3/chain-time";
 
 import { DEFAULT_CHAIN_ID } from "@/config/chains";
@@ -399,6 +399,7 @@ export function OverviewScreen({ court }: { court: string }) {
           entries: [
             {
               uid: `confirm-${address.toLowerCase()}@kickback`,
+              label: "When the event ends",
               title: `Kickback: confirm who came at ${named}`,
               start: info.eventEnd,
               end: Math.min(info.claimDeadline, info.eventEnd + 3600),
@@ -410,6 +411,7 @@ export function OverviewScreen({ court }: { court: string }) {
               ? [
                   {
                     uid: `deadline-${address.toLowerCase()}@kickback`,
+                    label: "The day before the deadline",
                     title: `Kickback: last day to confirm who came at ${named}`,
                     start: info.claimDeadline - 86_400,
                     end: info.claimDeadline - 86_400 + 1800,
@@ -429,6 +431,7 @@ export function OverviewScreen({ court }: { court: string }) {
             entries: [
               {
                 uid: `release-${address.toLowerCase()}@kickback`,
+                label: "When payouts unlock",
                 title: `Kickback: release payouts for ${named}`,
                 start: info.challengeEndsAt,
                 end: info.challengeEndsAt + 1800,
@@ -438,9 +441,8 @@ export function OverviewScreen({ court }: { court: string }) {
             ],
           }
         : null;
-  const addReminder = () => {
+  const markReminded = () => {
     if (!reminder) return;
-    downloadReminder(reminder.entries, reminder.file);
     try {
       window.localStorage.setItem(reminderKey, reminder.kind);
     } catch {
@@ -557,16 +559,45 @@ export function OverviewScreen({ court }: { court: string }) {
           <div className="og-duty" data-testid="calendar-reminder" data-added={reminded === reminder.kind || undefined}>
             <p className="og-duty-title">{reminder.title}</p>
             <p className="og-note">{reminder.note}</p>
+            {/* the person's own calendar opens with the entry filled in; the file is only for Apple and others */}
+            {reminder.entries.map((entry) => (
+              <div key={entry.uid} className="og-cal-row">
+                {reminder.entries.length > 1 && <span className="og-label">{entry.label}</span>}
+                <div className="og-cal-btns">
+                  <a
+                    className="kb-btn"
+                    href={googleCalendarUrl(entry)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={markReminded}
+                  >
+                    Add to Google Calendar
+                  </a>
+                  <a
+                    className="kb-btn is-quiet"
+                    href={outlookCalendarUrl(entry)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={markReminded}
+                  >
+                    Outlook
+                  </a>
+                </div>
+              </div>
+            ))}
             <button
               type="button"
-              className={reminded === reminder.kind ? "kb-btn is-quiet self-start" : "kb-btn self-start"}
-              onClick={addReminder}
+              className="kb-link kb-tap og-cal-file"
+              onClick={() => {
+                downloadReminder(reminder.entries, reminder.file);
+                markReminded();
+              }}
             >
-              {reminded === reminder.kind ? "Download the reminder again" : "Add to my calendar"}
+              Apple Calendar or another app: download the calendar file
             </button>
             {reminded === reminder.kind && (
               <p className="og-note" role="status">
-                Downloaded. Open the file to add it to your calendar, if your calendar did not open it.
+                Check that the reminder is saved in your calendar.
               </p>
             )}
           </div>
