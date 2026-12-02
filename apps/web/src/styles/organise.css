@@ -1262,3 +1262,10 @@
   flex-shrink: 0;
   accent-color: var(--kb-blue);
 }
+
+/* the calendar reminder: a note and its button, under the next step */
+.og-reminder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

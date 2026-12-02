@@ -15,6 +15,7 @@ import { NumberPop } from "@/components/ui/NumberPop";
 
 import { spanText, zonedDateText } from "@/utils/time";
 
+import { downloadReminder } from "@/lib/calendar";
 import { useBlockTime } from "@/lib/web3/chain-time";
 
 import { DEFAULT_CHAIN_ID } from "@/config/chains";
@@ -374,6 +375,38 @@ export function OverviewScreen({ court }: { court: string }) {
                               }
                             : NEXT_STEP[phase];
   const booking = phase === "Deposits open" || phase === "Live now";
+  // nothing tells the organiser when a step falls due except this page: a calendar entry does, made in this browser
+  const organiserPage = `${typeof window === "undefined" ? "" : window.location.origin}${paths.organiseEvent.getHref(address)}`;
+  const named = info.eventName || "your event";
+  const reminder = !event.isOwner
+    ? null
+    : booking
+      ? {
+          note: `After the event, come back here to confirm who came: between ${when(info.eventEnd)} and ${when(info.claimDeadline)}. Nothing is paid out until you do, and if you miss the deadline every guest can take their full deposit back.`,
+          file: "kickback-confirm-who-came.ics",
+          entry: {
+            uid: `confirm-${address.toLowerCase()}@kickback`,
+            title: `Kickback: confirm who came at ${named}`,
+            start: info.eventEnd,
+            end: Math.min(info.claimDeadline, info.eventEnd + 3600),
+            description: `Open the organiser page, load the Luma check-in export on the Attendance tab, then press “Confirm and close”. Deadline: ${when(info.claimDeadline)}. Payouts unlock ${spanText(info.challengePeriod)} after you close the list.`,
+            url: organiserPage,
+          },
+        }
+      : phase === "Challenge window"
+        ? {
+            note: `Payouts can be released from ${when(info.challengeEndsAt)}.`,
+            file: "kickback-release-payouts.ics",
+            entry: {
+              uid: `release-${address.toLowerCase()}@kickback`,
+              title: `Kickback: release payouts for ${named}`,
+              start: info.challengeEndsAt,
+              end: info.challengeEndsAt + 1800,
+              description: "Open the organiser page and press “Release payouts” on the Payout tab.",
+              url: organiserPage,
+            },
+          }
+        : null;
   const guestLink = `${typeof window === "undefined" ? "" : window.location.origin}${paths.event.getHref(address)}`;
   const deadline =
     phase === "Deposits open"
@@ -537,6 +570,18 @@ export function OverviewScreen({ court }: { court: string }) {
             >
               {step.action}
             </Link>
+          </div>
+        )}
+        {reminder && (
+          <div className="og-reminder" data-testid="calendar-reminder">
+            <p className="og-note">{reminder.note}</p>
+            <button
+              type="button"
+              className="kb-btn is-quiet self-start"
+              onClick={() => downloadReminder(reminder.entry, reminder.file)}
+            >
+              Add a reminder to my calendar
+            </button>
           </div>
         )}
         {booking && (
