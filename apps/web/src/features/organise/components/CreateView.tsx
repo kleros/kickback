@@ -844,6 +844,18 @@ export function CreateScreen() {
               .
             </p>
           )}
+          {/* the one step the organiser must come back for: said before they create, not discovered after */}
+          <div className="og-duty" data-testid="create-duty">
+            <p className="og-duty-title">Your job after the event: confirm who came</p>
+            <p className="og-note">
+              When the event ends, come back to Kickback and confirm who came, within{" "}
+              {Number(form.deadlineDays) >= minDays && Number(form.deadlineDays) <= maxDays
+                ? `${Number(form.deadlineDays)} ${Number(form.deadlineDays) === 1 ? "day" : "days"}`
+                : "the days you chose"}
+              . Nothing is paid out until you do, and if you miss the deadline every guest can take their full deposit
+              back. Once the event is created, its page lets you add this to your calendar.
+            </p>
+          </div>
           <Primary
             gate={gate(created ? null : reason)}
             pending={minePending || created}

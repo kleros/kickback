@@ -73,6 +73,8 @@ test("organiser creates, guests deposit, Luma check-ins pick who came, a challen
   await page.getByLabel(/^Deposit \(ETH\)/).fill("0.01");
   await page.getByRole("textbox", { name: /^Starts/ }).fill(local(start));
   await page.getByRole("textbox", { name: /^Ends/ }).fill(local(end));
+  // the organiser learns about the after-event step before creating, not after
+  await expect(page.getByTestId("create-duty")).toContainText("confirm who came, within 7 days");
   await shot(page, "01-create");
   await page.getByRole("button", { name: "Create the event" }).click();
   await page.waitForURL(/\/organise\/0x[0-9a-fA-F]{40}$/, { timeout: 60_000 });
@@ -87,12 +89,13 @@ test("organiser creates, guests deposit, Luma check-ins pick who came, a challen
   );
   // nothing else reminds the organiser to come back after the event: a calendar entry does
   const reminder = page.getByTestId("calendar-reminder");
-  await expect(reminder).toContainText("After the event, come back here to confirm who came");
+  await expect(reminder).toContainText("After the event: confirm who came");
   const [ics] = await Promise.all([
     page.waitForEvent("download"),
-    reminder.getByRole("button", { name: "Add a reminder to my calendar" }).click(),
+    reminder.getByRole("button", { name: "Add to my calendar" }).click(),
   ]);
   expect(ics.suggestedFilename()).toBe("kickback-confirm-who-came.ics");
+  await expect(reminder.getByRole("button", { name: "Download the reminder again" })).toBeVisible();
   await shot(page, "02-organiser-overview");
   await page.goto("/organise");
   await shot(page, "02b-organise-your-events");

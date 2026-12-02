@@ -41,14 +41,24 @@ function fold(line: string): string {
   return out.join("\r\n ");
 }
 
-/** An .ics file with one entry and an alert when it starts. */
-export function calendarFile(r: CalendarReminder, now = Math.floor(Date.now() / 1000)): string {
+/** An .ics file with each entry and an alert when it starts. */
+export function calendarFile(entries: readonly CalendarReminder[], now = Math.floor(Date.now() / 1000)): string {
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
     "PRODID:-//Kickback//Organiser reminder//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
+    ...entries.flatMap((r) => vevent(r, now)),
+    "END:VCALENDAR",
+    "",
+  ]
+    .map(fold)
+    .join("\r\n");
+}
+
+function vevent(r: CalendarReminder, now: number): string[] {
+  return [
     "BEGIN:VEVENT",
     `UID:${r.uid}`,
     `DTSTAMP:${stamp(now)}`,
@@ -63,16 +73,12 @@ export function calendarFile(r: CalendarReminder, now = Math.floor(Date.now() / 
     "TRIGGER:PT0M",
     "END:VALARM",
     "END:VEVENT",
-    "END:VCALENDAR",
-    "",
-  ]
-    .map(fold)
-    .join("\r\n");
+  ];
 }
 
-/** Hands the reminder to the browser as a file: opening it adds the entry to the calendar. */
-export function downloadReminder(r: CalendarReminder, fileName: string): void {
-  const url = URL.createObjectURL(new Blob([calendarFile(r)], { type: "text/calendar;charset=utf-8" }));
+/** Hands the reminders to the browser as a file: opening it adds the entries to the calendar. */
+export function downloadReminder(entries: readonly CalendarReminder[], fileName: string): void {
+  const url = URL.createObjectURL(new Blob([calendarFile(entries)], { type: "text/calendar;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = fileName;

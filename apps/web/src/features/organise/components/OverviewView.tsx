@@ -56,6 +56,16 @@ export function OverviewScreen({ court }: { court: string }) {
   const client = usePublicClient({ chainId: DEFAULT_CHAIN_ID });
   // the browser refused to copy the guest link: show all of it, to copy by hand
   const [linkCopyFailed, setLinkCopyFailed] = useState(false);
+  // whether this browser already handed out this event's calendar reminders (a per-viewer convenience only)
+  const reminderKey = `kb:reminder:${address.toLowerCase()}`;
+  const [reminded, setReminded] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setReminded(window.localStorage.getItem(reminderKey));
+    } catch {
+      setReminded(null);
+    }
+  }, [reminderKey]);
   // the dialog belongs to the wallet that opened it: close it on Disconnect, an account or a network switch
   const accountKey = event.account?.toLowerCase();
   useEffect(() => setCancel(false), [accountKey, event.onChain]);
@@ -382,31 +392,62 @@ export function OverviewScreen({ court }: { court: string }) {
     ? null
     : booking
       ? {
-          note: `After the event, come back here to confirm who came: between ${when(info.eventEnd)} and ${when(info.claimDeadline)}. Nothing is paid out until you do, and if you miss the deadline every guest can take their full deposit back.`,
+          kind: "confirm",
+          title: "After the event: confirm who came",
+          note: `Come back to this page after the event ends and confirm who came, by ${when(info.claimDeadline)}. Nothing is paid out until you do, and if you miss the deadline every guest can take their full deposit back. Put it in your calendar now, while you set up.`,
           file: "kickback-confirm-who-came.ics",
-          entry: {
-            uid: `confirm-${address.toLowerCase()}@kickback`,
-            title: `Kickback: confirm who came at ${named}`,
-            start: info.eventEnd,
-            end: Math.min(info.claimDeadline, info.eventEnd + 3600),
-            description: `Open the organiser page, load the Luma check-in export on the Attendance tab, then press “Confirm and close”. Deadline: ${when(info.claimDeadline)}. Payouts unlock ${spanText(info.challengePeriod)} after you close the list.`,
-            url: organiserPage,
-          },
+          entries: [
+            {
+              uid: `confirm-${address.toLowerCase()}@kickback`,
+              title: `Kickback: confirm who came at ${named}`,
+              start: info.eventEnd,
+              end: Math.min(info.claimDeadline, info.eventEnd + 3600),
+              description: `Open the organiser page, load the Luma check-in export on the Attendance tab, then press “Confirm and close”. Deadline: ${when(info.claimDeadline)}. Payouts unlock ${spanText(info.challengePeriod)} after you close the list.`,
+              url: organiserPage,
+            },
+            // a second nudge the day before the deadline, for a list that is still not closed
+            ...(info.claimDeadline - 86_400 > info.eventEnd + 3600
+              ? [
+                  {
+                    uid: `deadline-${address.toLowerCase()}@kickback`,
+                    title: `Kickback: last day to confirm who came at ${named}`,
+                    start: info.claimDeadline - 86_400,
+                    end: info.claimDeadline - 86_400 + 1800,
+                    description: `If you have not closed the attendance list yet, do it now: the deadline is ${when(info.claimDeadline)}. After it, every guest can take their full deposit back.`,
+                    url: organiserPage,
+                  },
+                ]
+              : []),
+          ],
         }
       : phase === "Challenge window"
         ? {
+            kind: "release",
+            title: "Release payouts",
             note: `Payouts can be released from ${when(info.challengeEndsAt)}.`,
             file: "kickback-release-payouts.ics",
-            entry: {
-              uid: `release-${address.toLowerCase()}@kickback`,
-              title: `Kickback: release payouts for ${named}`,
-              start: info.challengeEndsAt,
-              end: info.challengeEndsAt + 1800,
-              description: "Open the organiser page and press “Release payouts” on the Payout tab.",
-              url: organiserPage,
-            },
+            entries: [
+              {
+                uid: `release-${address.toLowerCase()}@kickback`,
+                title: `Kickback: release payouts for ${named}`,
+                start: info.challengeEndsAt,
+                end: info.challengeEndsAt + 1800,
+                description: "Open the organiser page and press “Release payouts” on the Payout tab.",
+                url: organiserPage,
+              },
+            ],
           }
         : null;
+  const addReminder = () => {
+    if (!reminder) return;
+    downloadReminder(reminder.entries, reminder.file);
+    try {
+      window.localStorage.setItem(reminderKey, reminder.kind);
+    } catch {
+      /* the button still works; it just shows again next time */
+    }
+    setReminded(reminder.kind);
+  };
   const guestLink = `${typeof window === "undefined" ? "" : window.location.origin}${paths.event.getHref(address)}`;
   const deadline =
     phase === "Deposits open"
@@ -512,6 +553,24 @@ export function OverviewScreen({ court }: { court: string }) {
         {deadline && <p className="og-lede">{deadline}</p>}
       </div>
       <GlassCard as="section" className="og-card" data-testid="next-step">
+        {reminder && (
+          <div className="og-duty" data-testid="calendar-reminder" data-added={reminded === reminder.kind || undefined}>
+            <p className="og-duty-title">{reminder.title}</p>
+            <p className="og-note">{reminder.note}</p>
+            <button
+              type="button"
+              className={reminded === reminder.kind ? "kb-btn is-quiet self-start" : "kb-btn self-start"}
+              onClick={addReminder}
+            >
+              {reminded === reminder.kind ? "Download the reminder again" : "Add to my calendar"}
+            </button>
+            {reminded === reminder.kind && (
+              <p className="og-note" role="status">
+                Downloaded. Open the file to add it to your calendar, if your calendar did not open it.
+              </p>
+            )}
+          </div>
+        )}
         <span className="og-kicker">{step.done ? "Status" : "Next"}</span>
         <div className="flex flex-col gap-1">
           <h2 className="og-h2">{step.title}</h2>
@@ -570,18 +629,6 @@ export function OverviewScreen({ court }: { court: string }) {
             >
               {step.action}
             </Link>
-          </div>
-        )}
-        {reminder && (
-          <div className="og-reminder" data-testid="calendar-reminder">
-            <p className="og-note">{reminder.note}</p>
-            <button
-              type="button"
-              className="kb-btn is-quiet self-start"
-              onClick={() => downloadReminder(reminder.entry, reminder.file)}
-            >
-              Add a reminder to my calendar
-            </button>
           </div>
         )}
         {booking && (
