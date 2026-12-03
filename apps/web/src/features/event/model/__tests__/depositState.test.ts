@@ -21,6 +21,16 @@ describe("depositState", () => {
     expect(depositState({ ...visitor, guestUnknown: true }).key).not.toBe("checking");
   });
 
+  it("a visitor without a wallet is asked for the wallet they deposited with once there is money to take", () => {
+    const b = baseInput();
+    const visitor = { ...b, wallet: { ...b.wallet, status: "disconnected" as const, address: undefined } };
+    const lines = (phase: number) =>
+      depositState({ ...visitor, phase, chainNow: b.eventEnd + 1 }).lines.map((l) => l.text);
+    expect(lines(2)).toEqual(["Payouts have been released.", "Connect the wallet you deposited with to claim."]);
+    expect(lines(3)).toContain("Connect the wallet you deposited with to withdraw.");
+    expect(depositState({ ...visitor, phase: 2, chainNow: b.eventEnd + 1 }).action).toBe("connect");
+  });
+
   it("a guest whose case is still with Kleros after the list is final sees the case, not a lost deposit", () => {
     const d = galleryInput("disputed");
     const view = depositState({ ...d, phase: 2 });

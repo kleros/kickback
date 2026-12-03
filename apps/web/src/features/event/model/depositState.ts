@@ -1756,7 +1756,11 @@ function depositViewInner(input: DepositInput): DepositView {
     };
 
   // a visitor without a wallet may have deposited before: the card is the page's only way to connect
-  const connectFor = (key: "closed" | "full" | "closing", first: string): DepositView =>
+  const connectFor = (
+    key: "closed" | "full" | "closing",
+    first: string,
+    ask = "Deposited? Connect that wallet.",
+  ): DepositView =>
     wallet.restoring
       ? {
           key,
@@ -1793,7 +1797,7 @@ function depositViewInner(input: DepositInput): DepositView {
           : {
               key,
               label: "Refundable deposit",
-              lines: [{ text: first }, { text: "Deposited? Connect that wallet." }],
+              lines: [{ text: first }, { text: ask }],
               action: "connect",
               button: "Connect wallet",
               foot: null,
@@ -1834,7 +1838,17 @@ function depositViewInner(input: DepositInput): DepositView {
           : input.phase === 2
             ? "Payouts have been released."
             : "The event has ended.";
-    if (!connected) return connectFor("closed", reason);
+    // once there is money to take, say which wallet: the one the deposit was paid from
+    if (!connected)
+      return connectFor(
+        "closed",
+        reason,
+        input.phase === 2
+          ? "Connect the wallet you deposited with to claim."
+          : input.phase === 3
+            ? "Connect the wallet you deposited with to withdraw."
+            : undefined,
+      );
     const closedBase = {
       key: "closed",
       action: "none",
