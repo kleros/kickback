@@ -1,5 +1,19 @@
 import process from "node:process";
 
+/**
+ * The paths src/middleware.ts skips (keep in step with its matcher). None is a page, so they get a fixed policy that
+ * allows nothing. Every other path gets the middleware's per-request policy, so a response never carries both.
+ */
+export const STATIC_CSP_SOURCES = [
+  "/api/:path*",
+  "/_next/static/:path*",
+  "/_next/image",
+  "/favicon.ico",
+  "/icon.png",
+  "/event/:contract/opengraph-image",
+];
+export const STATIC_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // a separate build folder per dev server, so several local test servers can run side by side
@@ -15,7 +29,10 @@ const nextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
         ],
       },
-      { source: "/api/preview/image", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'" }] },
+      ...STATIC_CSP_SOURCES.map((source) => ({
+        source,
+        headers: [{ key: "Content-Security-Policy", value: STATIC_CSP }],
+      })),
     ];
   },
   images: {

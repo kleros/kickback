@@ -274,6 +274,34 @@ describe("refusals before the wallet prompt", () => {
     expect(wallet.sendTransaction).not.toHaveBeenCalled();
   });
 
+  it("a Safe is recorded with the block to look for its execution from", async () => {
+    const { deps, prepare, client, sent } = setup();
+    const safe = Object.assign(client, {
+      getCode: vi.fn(async () => "0x6080" as const),
+      getBlockNumber: vi.fn(async () => 42n),
+    });
+    await sendTx({ ...deps, client: safe as unknown as SendDeps["client"] }, { prepare });
+    expect(sent.read(1, EVENT, ALICE)).toMatchObject({ contractAccount: true, fromBlock: "42" });
+  });
+
+  it("an account whose code or block cannot be read is a network error, and nothing is sent", async () => {
+    const { deps, prepare, client, wallet } = setup();
+    const down = new HttpRequestError({ url: "https://rpc.example", details: "fetch failed" });
+    const reads = Object.assign(client, {
+      getCode: vi.fn().mockRejectedValueOnce(down).mockResolvedValue("0x6080"),
+      getBlockNumber: vi.fn().mockRejectedValue(down),
+    });
+    const withReads = { ...deps, client: reads as unknown as SendDeps["client"] };
+    // never taken for a plain wallet (a Safe would later be called dropped)
+    await expect(sendTx(withReads, { prepare })).rejects.toMatchObject({
+      kind: "network",
+      message: "The network did not answer, so nothing was sent. Try again.",
+    });
+    // never a Safe with no block to look for its execution from
+    await expect(sendTx(withReads, { prepare })).rejects.toMatchObject({ kind: "network" });
+    expect(wallet.sendTransaction).not.toHaveBeenCalled();
+  });
+
   it("a dry run that fails for lack of funds stays a refusal", async () => {
     const { deps, prepare, client } = setup();
     client.call.mockRejectedValueOnce(new InsufficientFundsError());

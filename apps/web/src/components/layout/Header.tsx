@@ -69,5 +69,5 @@ function HeaderConnect() {
   const { isConnected } = useAccount();
   const restoring = useRestoringWallet();
   if (isConnected || restoring) return null;
-  return <ConnectWallet text="Connect wallet" className="kb-header-connect" />;
+  return <ConnectWallet text="Connect wallet" className="kb-header-connect" quiet />;
 }

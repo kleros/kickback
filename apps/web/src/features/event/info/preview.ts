@@ -5,15 +5,8 @@ import { Readable } from "node:stream";
 
 import { imageMime, readLimitedBytes } from "@kickback/core";
 
-export const PREVIEW_HOSTS = [
-  { host: "luma.com", subdomains: false },
-  { host: "lu.ma", subdomains: false },
-  { host: "partiful.com", subdomains: false },
-  { host: "eventbrite.com", subdomains: true },
-  { host: "meetup.com", subdomains: false },
-] as const;
-/** Image hosts: pictures only (a Luma cover or host photo), never pages. */
-export const IMAGE_HOSTS = [{ host: "images.lumacdn.com", subdomains: false }] as const;
+/** The only image host: Luma covers and host photos (src/lib/luma.ts accepts no other). */
+const IMAGE_HOSTS = [{ host: "images.lumacdn.com", subdomains: false }] as const;
 type HostRule = { readonly host: string; readonly subdomains: boolean };
 function checkedUrl(raw: string, hosts: readonly HostRule[]): URL {
   if (raw.length > 2048 || !/^https:\/\/[a-z0-9.-]+(?:[/?#]|$)/i.test(raw) || /\s|\\/.test(raw))
@@ -31,14 +24,11 @@ function checkedUrl(raw: string, hosts: readonly HostRule[]): URL {
   url.hash = "";
   return url;
 }
-export function previewUrl(raw: string): URL {
-  return checkedUrl(raw, PREVIEW_HOSTS);
-}
-/** A picture to proxy: from a preview page's host or an image host (images.lumacdn.com). */
+/** A picture to proxy: from images.lumacdn.com only. */
 export function previewImageUrl(raw: string): URL {
-  return checkedUrl(raw, [...PREVIEW_HOSTS, ...IMAGE_HOSTS]);
+  return checkedUrl(raw, IMAGE_HOSTS);
 }
-function resolveUrl(reference: string, base: URL, validate: (raw: string) => URL = previewUrl): URL {
+function resolveUrl(reference: string, base: URL, validate: (raw: string) => URL): URL {
   if (/^[a-z][a-z0-9+.-]*:/i.test(reference)) return validate(reference);
   if (reference.startsWith("//")) return validate(`https:${reference}`);
   if (/\s|\\/.test(reference)) throw new Error("Invalid preview URL.");
@@ -77,13 +67,13 @@ export function isPublicAddress(address: string): boolean {
     !(first === 0x3fff && second < 0x1000)
   );
 }
-export interface PreviewAddress {
+interface PreviewAddress {
   address: string;
   family: number;
 }
 export interface PreviewTransport {
   resolve(host: string): Promise<PreviewAddress[]>;
-  /** `accept` replaces the default Accept header (HTML and images). */
+  /** `accept` replaces the default Accept header (images). */
   fetch(url: URL, address: PreviewAddress, signal: AbortSignal, accept?: string): Promise<Response>;
 }
 export const previewTransport: PreviewTransport = {
@@ -99,7 +89,7 @@ export const previewTransport: PreviewTransport = {
           family: address.family,
           maxHeaderSize: 16 * 1024,
           headers: {
-            Accept: accept ?? "text/html,image/png,image/jpeg,image/webp,image/gif",
+            Accept: accept ?? "image/png,image/jpeg,image/webp,image/gif",
             "Accept-Encoding": "identity",
           },
           // TLS SNI and certificate verification retain the URL host; DNS cannot change the checked destination.
@@ -120,10 +110,10 @@ export const previewTransport: PreviewTransport = {
       req.end();
     }),
 };
-export interface FetchOptions {
-  /** Checks the first URL and every redirect (default: the preview page hosts). */
-  validate?: (raw: string) => URL;
-  /** The Accept header (default: HTML and images). */
+interface FetchOptions {
+  /** Checks the first URL and every redirect. */
+  validate: (raw: string) => URL;
+  /** The Accept header (default: images). */
   accept?: string;
   /** One deadline for DNS, every request and the body (default 3000 ms). */
   timeoutMs?: number;
@@ -134,8 +124,8 @@ export async function fetchPreviewResource(
   raw: string,
   max: number,
   mimeTypes: readonly string[],
-  transport = previewTransport,
-  { validate = previewUrl, accept, timeoutMs = 3000, maxRedirects = 2 }: FetchOptions = {},
+  transport: PreviewTransport,
+  { validate, accept, timeoutMs = 3000, maxRedirects = 2 }: FetchOptions,
 ) {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -184,102 +174,7 @@ export async function fetchPreviewResource(
     controller.abort();
   }
 }
-const entities: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " " };
-function decodeEntities(text: string): string {
-  return text.replace(/&(#x[\da-f]+|#\d+|amp|quot|apos|lt|gt|nbsp);/gi, (match, key: string) => {
-    if (key[0] !== "#") return entities[key.toLowerCase()] ?? match;
-    const n = key[1]?.toLowerCase() === "x" ? parseInt(key.slice(2), 16) : Number(key.slice(1));
-    return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : "";
-  });
-}
-export const cleanText = (text: string, max: number) =>
-  decodeEntities(text)
-    .replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max);
-export function parsePreviewHtml(html: string) {
-  const values: Record<string, string> = {};
-  const lower = html.toLowerCase();
-  const allowed = ["og:title", "og:description", "og:site_name", "og:image", "twitter:image"];
-  let title = "";
-  let position = 0;
-  while (position < html.length) {
-    const start = html.indexOf("<", position);
-    if (start < 0) break;
-    if (html.startsWith("<!--", start)) {
-      const end = html.indexOf("-->", start + 4);
-      if (end < 0) break;
-      position = end + 3;
-      continue;
-    }
-    let end = start + 1;
-    let quote = "";
-    for (; end < html.length; end++) {
-      const char = html[end]!;
-      if (quote) {
-        if (char === quote) quote = "";
-      } else if (char === '"' || char === "'") quote = char;
-      else if (char === ">" || char === "<") break;
-    }
-    if (end === html.length) break;
-    if (html[end] === "<") {
-      position = end;
-      continue;
-    }
-    position = end + 1;
-    const tag = html.slice(start, end + 1);
-    const name = /^<([a-z]+)(?=[\s/>])/i.exec(tag)?.[1]?.toLowerCase();
-    if (!name) continue;
-    if (["script", "style", "textarea", "noscript", "title"].includes(name)) {
-      // Skip raw-text contents in one pass, including malformed or unclosed elements.
-      const close = lower.indexOf(`</${name}`, position);
-      if (close < 0) break;
-      if (name === "title" && !title) title = html.slice(position, close);
-      const closeEnd = html.indexOf(">", close);
-      if (closeEnd < 0) break;
-      position = closeEnd + 1;
-      continue;
-    }
-    if (name !== "meta") continue;
-    const attrs: Record<string, string> = {};
-    const attrPattern = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gy;
-    let offset = 5;
-    while (offset < tag.length - 1) {
-      while (/\s/.test(tag[offset] ?? "")) offset++;
-      attrPattern.lastIndex = offset;
-      const attr = attrPattern.exec(tag);
-      if (attr) {
-        attrs[attr[1]!.toLowerCase()] ??= attr[2] ?? attr[3] ?? attr[4] ?? "";
-        offset = attrPattern.lastIndex;
-      } else {
-        while (offset < tag.length - 1 && !/\s/.test(tag[offset]!)) offset++;
-      }
-    }
-    const key = (attrs.property ?? attrs.name ?? "").toLowerCase();
-    if (allowed.includes(key) && attrs.content !== undefined) values[key] ??= attrs.content;
-  }
-  return {
-    title: cleanText(values["og:title"] ?? title, 200),
-    description: cleanText(values["og:description"] ?? "", 500),
-    siteName: cleanText(values["og:site_name"] ?? "", 80),
-    image: decodeEntities(values["og:image"] ?? values["twitter:image"] ?? "").trim(),
-  };
-}
-export async function linkPreview(raw: string, transport = previewTransport) {
-  const { bytes, url } = await fetchPreviewResource(raw, 512 * 1024, ["text/html", "application/xhtml+xml"], transport);
-  const parsed = parsePreviewHtml(new TextDecoder().decode(bytes));
-  let image: string | null = null;
-  if (parsed.image) {
-    try {
-      image = `/api/preview/image?url=${encodeURIComponent(resolveUrl(parsed.image, url, previewImageUrl).href)}`;
-    } catch {
-      /* Images outside the preview allowlist are omitted. */
-    }
-  }
-  return { ...parsed, image, host: url.hostname };
-}
-/** A picture through the proxy: a preview page's own image, or a Luma cover or host photo (at most 1.5 MB). */
+/** A picture through the proxy: a Luma cover or host photo (at most 1.5 MB). */
 export async function previewImage(raw: string, transport = previewTransport) {
   const result = await fetchPreviewResource(
     raw,

@@ -4,7 +4,7 @@ import { lumaPublicFull } from "@/features/event/info/__tests__/lumaFixtures";
 import { parseLuma } from "@/features/event/info/luma";
 
 import { expect, test } from "../fixtures";
-import { LUMA_PRIVATE, LUMA_PUBLIC, routeLuma } from "../fixtures/luma";
+import { linkedTo, LUMA_PRIVATE, LUMA_PUBLIC, routeLuma } from "../fixtures/luma";
 import { suiteEvent } from "../utils/suiteEvent";
 
 /** Hardhat's account #3: funded and unlocked on the node, and never used by another spec. */
@@ -22,7 +22,7 @@ function bigLuma() {
     type: "paragraph",
     content: [{ type: "text", text: "word ".repeat(80) + "END" }],
   });
-  return parseLuma(raw);
+  return linkedTo(parseLuma(raw), suiteEvent().contract);
 }
 
 async function noSideScroll(page: Page) {
@@ -31,7 +31,7 @@ async function noSideScroll(page: Page) {
 
 test.describe("event details from Luma on the guest page", () => {
   test("a public Luma event shows its cover, description, hosts and venue below the deposit card", async ({ page }) => {
-    const asked = await routeLuma(page, { body: LUMA_PUBLIC });
+    const asked = await routeLuma(page, { body: linkedTo(LUMA_PUBLIC, suiteEvent().contract) });
     await page.goto(`/event/${suiteEvent().contract}`);
     const ticket = page.getByTestId("ticket");
     await expect(ticket).toHaveAttribute("data-state", "rest");
@@ -48,6 +48,9 @@ test.describe("event details from Luma on the guest page", () => {
     await expect(details.getByLabel("Hosts")).toContainText("Kleros | Events");
     const venue = page.getByTestId("event-venue");
     await expect(venue).toContainText("2665 Mission St, San Francisco, CA 94110, USA");
+    // the map loads only on a tap: nothing goes to Google before
+    await expect(venue.locator("iframe")).toHaveCount(0);
+    await venue.getByRole("button", { name: "Show map" }).click();
     await expect(venue.locator("iframe")).toHaveAttribute("src", /^https:\/\/www\.google\.com\/maps\?q=/);
     await expect(venue.getByRole("link", { name: /Open in Maps/ })).toHaveAttribute(
       "href",
@@ -64,7 +67,7 @@ test.describe("event details from Luma on the guest page", () => {
 
   test("a cover that cannot load leaves no empty box: the poster keeps its name and date", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
-    await routeLuma(page, { body: LUMA_PUBLIC });
+    await routeLuma(page, { body: linkedTo(LUMA_PUBLIC, suiteEvent().contract) });
     // the image proxy refuses a cover over its size limit
     await page.route("**/api/preview/image?*", (route) =>
       route.fulfill({ status: 400, contentType: "application/json", body: '{"error":"Image too large."}' }),
@@ -94,6 +97,21 @@ test.describe("event details from Luma on the guest page", () => {
     await expect(page.getByText(PRIVATE_NOTE)).toHaveCount(0);
   });
 
+  test("a public Luma page that does not link back shows none of its details, and the organiser", async ({ page }) => {
+    await routeLuma(page, { body: LUMA_PUBLIC });
+    await page.goto(`/event/${suiteEvent().contract}`);
+    await expect(page.getByTestId("ticket")).toHaveAttribute("data-state", "rest");
+    const note = page.getByTestId("luma-not-linked");
+    await expect(note).toContainText("This Luma page does not link back here.");
+    await expect(note).toContainText("Organiser 0x");
+    const details = page.getByTestId("event-details");
+    await expect(details).toContainText("Luma event page");
+    await expect(page.getByTestId("event-venue")).toHaveCount(0);
+    await expect(details.getByLabel("Hosts")).toHaveCount(0);
+    await expect(details.locator(".ed-cover")).toHaveCount(0);
+    expect(await noSideScroll(page)).toBe(true);
+  });
+
   for (const [name, answer] of [
     ["Luma's answer fails", { status: 502, body: { error: "Luma details unavailable." } }],
     ["Luma takes 10 seconds", { body: LUMA_PUBLIC, delayMs: 10_000 }],
@@ -117,7 +135,7 @@ test.describe("event details from Luma on the guest page", () => {
       page,
     }) => {
       await page.setViewportSize({ width, height });
-      await routeLuma(page, { body: LUMA_PUBLIC });
+      await routeLuma(page, { body: linkedTo(LUMA_PUBLIC, suiteEvent().contract) });
       await page.goto(`/event/${suiteEvent().contract}`);
       const ticket = page.getByTestId("ticket");
       await expect(ticket).toHaveAttribute("data-state", "rest");
@@ -157,7 +175,7 @@ test.describe("Luma details shown as Luma shows them", () => {
   });
 
   test("an answer that takes 8 seconds is still shown", async ({ page }) => {
-    await routeLuma(page, { body: LUMA_PUBLIC, delayMs: 8_000 });
+    await routeLuma(page, { body: linkedTo(LUMA_PUBLIC, suiteEvent().contract), delayMs: 8_000 });
     await page.goto(`/event/${suiteEvent().contract}`);
     await expect(page.getByTestId("event-venue")).toContainText("Gray Area", { timeout: 15_000 });
   });

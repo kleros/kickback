@@ -19,8 +19,15 @@ const stamp = (s: number) =>
     .replace(/[-:]/g, "")
     .replace(/\.\d{3}/, "");
 
-/** RFC 5545 text: backslash, semicolon, comma and line breaks escaped. */
-const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+/** RFC 5545 text: backslash, semicolon, comma and line breaks (CRLF, LF or a bare CR) escaped. */
+const esc = (s: string) =>
+  s
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r\n|\r|\n/g, "\\n");
+/** A value that is not text (a uid, a link): any line break dropped, so it cannot start a new property. */
+const oneLine = (s: string) => s.replace(/[\r\n]/g, "");
 
 /** Lines longer than 75 octets are folded, as calendars expect. */
 function fold(line: string): string {
@@ -62,13 +69,13 @@ export function calendarFile(entries: readonly CalendarReminder[], now = Math.fl
 function vevent(r: CalendarReminder, now: number): string[] {
   return [
     "BEGIN:VEVENT",
-    `UID:${r.uid}`,
+    `UID:${oneLine(r.uid)}`,
     `DTSTAMP:${stamp(now)}`,
     `DTSTART:${stamp(r.start)}`,
     `DTEND:${stamp(Math.max(r.end, r.start + 60))}`,
     `SUMMARY:${esc(r.title)}`,
     `DESCRIPTION:${esc(`${r.description}\n\n${r.url}`)}`,
-    `URL:${r.url}`,
+    `URL:${oneLine(r.url)}`,
     "BEGIN:VALARM",
     "ACTION:DISPLAY",
     `DESCRIPTION:${esc(r.title)}`,

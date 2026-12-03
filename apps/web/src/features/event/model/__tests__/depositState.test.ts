@@ -55,6 +55,16 @@ describe("depositState", () => {
     expect(depositState(galleryInput("full-visitor")).action).toBe("connect");
   });
 
+  it("says the wallet list did not load, never 'no wallet found', when a Connect press opened nothing", () => {
+    for (const key of ["rest", "nowallet", "closed"] as const) {
+      const b = galleryInput(key);
+      const view = depositState({ ...b, wallet: { ...b.wallet, pickerFailed: true } });
+      expect(view.action).toBe("connect");
+      expect(view.lines).toEqual([{ text: "Could not open the wallet list. Try again.", tone: "err" }]);
+      expect(JSON.stringify(view)).not.toContain("No wallet found");
+    }
+  });
+
   it("keeps checking, rather than showing the closed card, while a wallet's booking is unknown after the end", () => {
     const b = baseInput();
     const view = depositState({ ...b, chainNow: b.eventEnd + 60, guestUnknown: true });
@@ -923,7 +933,7 @@ describe("depositState: round 9 fixes", () => {
     const noDue = depositState({ ...after, claimDeadline: undefined, guest: { ...a.guest!, attended: true } });
     expect(texts(noDue)[1]).toBe("Next, the organiser closes the list.");
     // not on the list yet: the challenge line as before
-    expect(texts(depositState(after))[1]).toBe("Left off the list? You can challenge.");
+    expect(texts(depositState(after))[1]).toBe("Check you are on it, or challenge in time.");
   });
 
   it("a turned-away guest is never offered the deposit link, even before the refund date loads", () => {
@@ -1525,11 +1535,48 @@ describe("depositState: round 13 fixes", () => {
   it("a deposit made before the event says how it comes back, and keeps the deposit link to copy", () => {
     const done = depositState(galleryInput("done"));
     expect(done.key).toBe("done");
-    expect(done.lines.map((l) => l.text)).toEqual(["Come and check in to get it back."]);
+    // a check-in alone does not bring it back: the guest is told to check the list after the event
+    expect(done.lines.map((l) => l.text)).toEqual(["Come and check in, then check the list."]);
     expect(done.action).toBe("copy");
     expect(done.foot).toBe("Paste it in Luma for approval.");
     const live = depositState(galleryInput("live-done"));
-    expect(live.lines.map((l) => l.text)).toEqual(["Check in on Luma to get it back."]);
+    expect(live.lines.map((l) => l.text)).toEqual(["Check in on Luma, then check the list."]);
     expect(live.foot).toBe("Send it to the organiser.");
+  });
+
+  describe("a guest is told to check the list and challenge in time (the contract keeps a deposit otherwise)", () => {
+    // a phone's deposit card: every line stays short
+    const SHORT = 50;
+    const after = () => {
+      const a = galleryInput("already");
+      return { ...a, chainNow: a.eventEnd + 60, claimDeadline: a.eventEnd + 7 * 86_400 };
+    };
+
+    it("after the event, before the list is closed", () => {
+      const view = depositState(after());
+      const lines = view.lines.map((l) => l.text);
+      expect(lines[1]).toBe("Check you are on it, or challenge in time.");
+      expect(lines.every((t) => t.length <= SHORT)).toBe(true);
+    });
+
+    it("the organiser is never told to challenge their own list", () => {
+      const view = depositState({ ...after(), organiser: true });
+      expect(JSON.stringify(view.lines)).not.toContain("challenge");
+    });
+
+    it("left off while challenges are open: the card says the deposit is lost without a challenge", () => {
+      const view = depositState(galleryInput("challenge"));
+      expect(view.key).toBe("challenge");
+      expect(view.lines[0]).toEqual({ text: "Left off? Challenge, or lose your deposit.", tone: "warn" });
+      expect(view.lines[1]?.text).toMatch(/^Challenges close /);
+      expect(view.lines.every((l) => l.text.length <= SHORT)).toBe(true);
+    });
+
+    it("no line promises the deposit back for a check-in alone", () => {
+      for (const s of ["done", "live-done", "already", "challenge"] as const) {
+        const text = JSON.stringify(depositState(galleryInput(s)).lines);
+        expect(text).not.toMatch(/check in to get it back/i);
+      }
+    });
   });
 });

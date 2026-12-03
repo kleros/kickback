@@ -109,6 +109,19 @@ export function ErrorLine({ error }: { error: { text: string; at: number } | str
   );
 }
 
+/** Text shown when a loaded Luma list could not be kept in this browser (storage full or blocked). */
+export const UNSAVED_TEXT = "This browser could not save the list. Load it again after a reload.";
+
+/** Tells the organiser that the Luma list they loaded is not kept in this browser. */
+export function UnsavedLine({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <p className="og-note" role="status" data-testid="luma-unsaved">
+      {UNSAVED_TEXT}
+    </p>
+  );
+}
+
 /** Picks a CSV and hands its text up; reading the file is the only thing it does. */
 export function FilePick({
   label,

@@ -2,7 +2,13 @@
   "$schema": "https://turborepo.dev/schema.json",
   "globalEnv": ["CI", "NODE_ENV"],
   "//": "MAINNET_FORK_* configure the fork suites, which skip when MAINNET_FORK_RPC_URL is unset.",
-  "globalPassThroughEnv": ["MAINNET_FORK_RPC_URL", "MAINNET_FORK_BLOCK", "FORK_RPC_URL", "E2E_BASE_URL"],
+  "globalPassThroughEnv": [
+    "MAINNET_FORK_RPC_URL",
+    "MAINNET_FORK_BLOCK",
+    "FORK_RPC_URL",
+    "E2E_BASE_URL",
+    "NEXT_DIST_DIR"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

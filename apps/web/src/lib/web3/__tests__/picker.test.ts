@@ -30,6 +30,7 @@ import {
   resetPickerForTests,
   restoresThroughPicker,
   restoreWalletConnect,
+  usePickerFailed,
   usePickerOpen,
 } from "../picker";
 import { hasSavedSession, savedConnectorId } from "../savedSession";
@@ -149,7 +150,7 @@ describe("openPicker", () => {
       opened = openPicker();
     });
     expect(result.current).toBe(true);
-    expect(pickerStore.get()).toEqual({ opening: true, open: false });
+    expect(pickerStore.get()).toEqual({ opening: true, open: false, failed: false });
     // a second press while it loads does not ask twice
     await act(() => openPicker());
 
@@ -159,23 +160,27 @@ describe("openPicker", () => {
     });
     expect(picker.open).toHaveBeenCalledTimes(1);
     expect(picker.open).toHaveBeenCalledWith({ view: "Connect" });
-    expect(pickerStore.get()).toEqual({ opening: false, open: true });
+    expect(pickerStore.get()).toEqual({ opening: false, open: true, failed: false });
     expect(result.current).toBe(true);
 
     act(() => picker.close());
     expect(result.current).toBe(false);
   });
 
-  it("lets Connect be pressed again when the picker could not load", async () => {
+  it("lets Connect be pressed again when the picker could not load, and says so until the next press", async () => {
     const picker = fakePicker();
     const load = vi.fn().mockRejectedValueOnce(new Error("ChunkLoadError")).mockResolvedValueOnce(asModule(picker));
     resetPickerForTests(load);
+    const { result } = renderHook(() => usePickerFailed());
+    expect(result.current).toBe(false);
 
-    await openPicker();
-    expect(pickerStore.get()).toEqual({ opening: false, open: false });
-    await openPicker();
+    await act(() => openPicker());
+    expect(pickerStore.get()).toEqual({ opening: false, open: false, failed: true });
+    expect(result.current).toBe(true);
+    await act(() => openPicker());
     expect(picker.open).toHaveBeenCalledTimes(1);
     expect(pickerStore.get().open).toBe(true);
+    expect(result.current).toBe(false);
   });
 });
 
@@ -320,6 +325,14 @@ describe("a saved session", () => {
     saveConnection(undefined);
     expect(savedConnectorId()).toBeUndefined();
     expect(hasSavedSession()).toBe(false);
+  });
+
+  it("an old email or social sign-in (AppKit's ID_AUTH, now turned off) is left to wagmi, which ends disconnected", () => {
+    // no connector of the app matches it, so wagmi's own reconnect finds nothing and shows Connect: the picker is
+    // not waited for, so the page never stays on "reconnecting"
+    saveConnection("ID_AUTH");
+    expect(hasSavedSession()).toBe(true);
+    expect(restoresThroughPicker()).toBe(false);
   });
 
   it("reads nothing from a broken cookie", () => {

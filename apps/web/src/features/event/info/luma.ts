@@ -40,10 +40,10 @@ export function lumaApiCheck(raw: string): URL {
   return url;
 }
 
-export const LUMA_MAX_BYTES = 256 * 1024;
-export const LUMA_TIMEOUT_MS = 2500;
+const LUMA_MAX_BYTES = 256 * 1024;
+const LUMA_TIMEOUT_MS = 2500;
 
-/** The event's details from Luma, through the same checked fetch as link previews (no redirects, 2.5 s, 256 KB). */
+/** The event's details from Luma, through the same checked fetch as the image proxy (no redirects, 2.5 s, 256 KB). */
 export async function fetchLuma(raw: string, transport: PreviewTransport = previewTransport): Promise<LumaResult> {
   const { bytes } = await fetchPreviewResource(
     lumaApiUrl(lumaSlug(raw)).href,

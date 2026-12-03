@@ -55,16 +55,18 @@ export type SendClient = Pick<PublicClient, "call" | "estimateGas" | "getTransac
 
 /**
  * Whether `account` is a contract (a Safe or another smart account), and the block to look for its execution from.
- * An EIP-7702 delegation (0xef0100…) is still an ordinary account: its transactions have their own hash.
+ * An EIP-7702 delegation (0xef0100…) is still an ordinary account: its transactions have their own hash. A read that
+ * fails refuses the send (nothing is sent yet): a Safe taken for a plain wallet would later be called dropped, and
+ * one with no block to look from would never be seen executed.
  */
 async function contractAccountOf(client: SendClient, account: Address) {
   try {
     const code = await client.getCode?.({ address: account });
     if (!code || code === "0x" || code.toLowerCase().startsWith("0xef0100")) return undefined;
-    const block = await client.getBlockNumber?.().catch(() => undefined);
+    const block = await client.getBlockNumber?.();
     return { fromBlock: block === undefined ? undefined : block.toString() };
-  } catch {
-    return undefined;
+  } catch (error) {
+    throw networkError(error);
   }
 }
 

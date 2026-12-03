@@ -10,15 +10,27 @@ import { GradientButton } from "@/components/ui/GradientButton";
 
 import { isUnknownChain, switchErrorText } from "@/lib/web3/chainErrors";
 import { connectWallet } from "@/lib/web3/connect";
-import { openPicker, preloadPickerOnIntent, usePickerOpen } from "@/lib/web3/picker";
+import { openPicker, preloadPickerOnIntent, usePickerFailed, usePickerOpen } from "@/lib/web3/picker";
 import { wagmiConfig } from "@/lib/web3/wagmi";
 
 import { DEFAULT_CHAIN, DEFAULT_CHAIN_ID } from "@/config/chains";
 
-/** Connect, or switch to the app's chain: whichever the wallet needs next. The header shows the address. */
-export function ConnectWallet({ text = "Connect wallet", className }: { text?: string; className?: string }) {
+/**
+ * Connect, or switch to the app's chain: whichever the wallet needs next. The header shows the address. `quiet` leaves
+ * out the line under the button that says the wallet list did not load (no room for it in the header).
+ */
+export function ConnectWallet({
+  text = "Connect wallet",
+  className,
+  quiet = false,
+}: {
+  text?: string;
+  className?: string;
+  quiet?: boolean;
+}) {
   const { address, isConnected, chainId, status } = useAccount();
   const isOpen = usePickerOpen();
+  const pickerFailed = usePickerFailed();
   const { switchChain, switchChainAsync, isPending, error, reset } = useSwitchChain();
   const [addFailed, setAddFailed] = useState(false);
   // the add-chain prompt is open in the wallet: a second request would be refused as "already pending"
@@ -75,17 +87,24 @@ export function ConnectWallet({ text = "Connect wallet", className }: { text?: s
 
   const connecting = status === "connecting";
   return (
-    <GradientButton
-      className={className}
-      isDisabled={isOpen || connecting || status === "reconnecting"}
-      isPending={connecting}
-      glyph={connecting ? "ring" : undefined}
-      // a press is likely: start loading the picker now, so it opens sooner
-      onPressStart={preloadPickerOnIntent}
-      onFocus={preloadPickerOnIntent}
-      onPress={() => void connectWallet(openPicker)}
-    >
-      {text}
-    </GradientButton>
+    <>
+      <GradientButton
+        className={className}
+        isDisabled={isOpen || connecting || status === "reconnecting"}
+        isPending={connecting}
+        glyph={connecting ? "ring" : undefined}
+        // a press is likely: start loading the picker now, so it opens sooner
+        onPressStart={preloadPickerOnIntent}
+        onFocus={preloadPickerOnIntent}
+        onPress={() => void connectWallet(openPicker)}
+      >
+        {text}
+      </GradientButton>
+      {pickerFailed && !isOpen && !quiet && (
+        <p className="og-err" role="alert" data-testid="picker-failed">
+          Could not open the wallet list. Try again.
+        </p>
+      )}
+    </>
   );
 }

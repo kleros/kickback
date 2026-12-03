@@ -28,7 +28,8 @@ it("returns the framing and referrer headers, and the CSP includes configured RP
     expect(csp).not.toContain("unsafe-eval");
     expect(headers["X-Frame-Options"]).toBe("DENY");
     expect(headers["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
-    expect(rules[1]!.headers[0]!.value).toBe("default-src 'none'");
+    const preview = rules.find((rule) => rule.source === "/api/:path*")!;
+    expect(preview.headers[0]!.value).toContain("default-src 'none'");
   } finally {
     vi.unstubAllEnvs();
   }

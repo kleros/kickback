@@ -4,7 +4,8 @@ import { buildCsp } from "@/config/csp";
 
 /**
  * Every page gets its own script nonce: Next stamps its scripts with it (read from the request's CSP header), and
- * the same policy goes out on the response, so a script injected into the page is refused.
+ * the same policy goes out on the response, so a script injected into the page is refused. Prefetches get one too.
+ * The paths skipped here get a fixed, stricter policy from next.config.mjs instead (STATIC_CSP_SOURCES).
  */
 export function middleware(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
@@ -18,14 +19,7 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    {
-      // pages only: not the API, static files, images or the link-preview pictures
-      source: "/((?!api/|_next/static|_next/image|favicon.ico|icon.png|.*opengraph-image).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
-    },
-  ],
+  // every path except the API, static files, images and the link-preview pictures (each as a whole path or segment);
+  // keep in step with STATIC_CSP_SOURCES in next.config.mjs
+  matcher: ["/((?!api/|_next/static/|_next/image$|favicon\\.ico$|icon\\.png$|event/[^/]+/opengraph-image$).*)"],
 };

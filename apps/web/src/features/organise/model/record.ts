@@ -149,6 +149,8 @@ export interface EventRecord {
   cancelled?: { tx: Hash; block: bigint; by?: Address };
   /** Each transaction that put guests on the list, in chain order (saved, closed or added after closing). */
   attendanceTxs: AttendanceTx[];
+  /** How many transactions could not be read (who sent them, what they called): their steps say less until read. */
+  unreadTxs?: number;
 }
 
 export type RecordLog = {

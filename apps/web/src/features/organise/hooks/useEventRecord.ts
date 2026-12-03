@@ -1,7 +1,6 @@
 "use client";
 
 import { presenceEventAbi } from "@kickback/contracts";
-import { getLogsChunked } from "@kickback/core";
 import { useQuery } from "@tanstack/react-query";
 import { parseAbiItem, toFunctionSelector, type AbiEvent, type AbiFunction, type Address, type Hash } from "viem";
 import { usePublicClient } from "wagmi";
@@ -13,6 +12,7 @@ import { FROM_BLOCK } from "@/config/protocol";
 
 import { organiserKey } from "./useOrganiserEvent";
 import { foldRecord, type RecordLog, type RulingLog, type TxInfo } from "../model/record";
+import { readLogsFrom, readRecordLogs } from "../operations/recordLogs";
 
 const NAMES = [
   "EventCreated",
@@ -59,25 +59,18 @@ export function useEventRecord(contract: Address) {
     staleTime: STALE_TIME.live,
     refetchInterval: 30_000,
     queryFn: async () => {
-      const read = (from: number, stopAtCreation: boolean) =>
-        getLogsChunked(
-          {
-            getLogs: ({ fromBlock, toBlock }) =>
-              client!.getLogs({ address: contract, events: EVENTS, fromBlock, toBlock }),
-            getBlockNumber: () => client!.getBlockNumber({ cacheTime: 0 }),
-          },
-          from,
-          "latest",
-          undefined,
-          stopAtCreation
-            ? { stopWhen: (found) => (found as unknown as readonly Log[]).some((l) => l.eventName === "EventCreated") }
-            : undefined,
-        );
-      // find the creation block once, then read everything from there
-      const created = ((await read(FROM_BLOCK, true)) as unknown as readonly Log[]).find(
-        (l) => l.eventName === "EventCreated",
-      )?.blockNumber;
-      const logs = await read(created === undefined || created === null ? FROM_BLOCK : Number(created), false);
+      const key = `${DEFAULT_CHAIN_ID}:${contract.toLowerCase()}`;
+      const getBlockNumber = () => client!.getBlockNumber({ cacheTime: 0 });
+      // the creation block is found once; each refresh then reads only the new blocks
+      const logs = await readRecordLogs(
+        {
+          getLogs: async ({ fromBlock, toBlock }) =>
+            (await client!.getLogs({ address: contract, events: EVENTS, fromBlock, toBlock })) as unknown as Log[],
+          getBlockNumber,
+        },
+        key,
+        FROM_BLOCK,
+      );
       const all = logs as unknown as RecordLog[];
       // the transaction that recorded each case's ruling, on the Dispute Resolver (shared with other apps): only this
       // event's arbitrator and its own case numbers
@@ -93,7 +86,8 @@ export function useEventRecord(contract: Address) {
           (m, l) => (l.blockNumber !== null && l.blockNumber < m ? l.blockNumber : m),
           matched[0]!.blockNumber ?? 0n,
         );
-        const found = await getLogsChunked(
+        // a new case reads its rulings from the first case's block again: the key names the cases
+        const found = await readLogsFrom(
           {
             getLogs: ({ fromBlock, toBlock }) =>
               client!.getLogs({
@@ -103,10 +97,10 @@ export function useEventRecord(contract: Address) {
                 fromBlock,
                 toBlock,
               }),
-            getBlockNumber: () => client!.getBlockNumber({ cacheTime: 0 }),
+            getBlockNumber,
           },
+          `${key}:rulings:${resolver.toLowerCase()}:${arbitrator.toLowerCase()}:${ids.join(",")}`,
           from,
-          "latest",
         );
         rulings = found
           .filter((l) => l.transactionHash && l.blockNumber !== null && l.args._disputeID !== undefined)
@@ -125,7 +119,8 @@ export function useEventRecord(contract: Address) {
           ...rulings.map((r) => r.tx.toLowerCase()),
         ]),
       ];
-      // a transaction that cannot be read keeps its payments, without "claimed" or "sent by"
+      // a transaction that cannot be read keeps its payments, without "claimed" or "sent by" (read again on the next
+      // refresh); it is counted, so the downloaded record is never saved with them missing
       const infos = await Promise.all(
         hashes.map(async (hash) => {
           const known = TX_CACHE.get(hash);
@@ -140,7 +135,8 @@ export function useEventRecord(contract: Address) {
           }
         }),
       );
-      return foldRecord(all, new Map(infos.filter((i) => i !== undefined)), rulings);
+      const readTxs = infos.filter((i) => i !== undefined);
+      return { ...foldRecord(all, new Map(readTxs), rulings), unreadTxs: hashes.length - readTxs.length };
     },
   });
 }

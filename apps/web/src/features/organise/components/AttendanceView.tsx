@@ -17,9 +17,9 @@ import { CLOSE_SLACK } from "@/lib/web3/chain-time";
 import { paths } from "@/config/paths";
 
 import { Messages } from "./Messages";
-import { ConfirmDialog, CSV_ERROR, ErrorLine, FilePick, Figures, Locked, TxLink } from "./parts";
+import { ConfirmDialog, CSV_ERROR, ErrorLine, FilePick, Figures, Locked, TxLink, UnsavedLine } from "./parts";
 import { useEventRecord } from "../hooks/useEventRecord";
-import { useLumaBook } from "../hooks/useLumaBook";
+import { useLumaBook, useLumaUnsaved } from "../hooks/useLumaBook";
 import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
 import { guestMatcher } from "../model/guestSearch";
 import { settledWhy } from "../model/guestStatus";
@@ -44,6 +44,8 @@ export function AttendanceScreen() {
   const event = useOrganiserEvent();
   const luma = useLumaBook(event.address, event.isOwner ? event.account : undefined, event.isOwner);
   const record = useEventRecord(event.address);
+  // the check-in list or its ticks could not be kept in this browser: they are gone after a reload
+  const unsaved = useLumaUnsaved(event.address);
   const [csv, setCsv] = useState<{ name: string; text: string; at?: number } | null>(null);
   const [err, setErr] = useState<{ text: string; at: number } | null>(null);
   const [picked, setPicked] = useState<Set<string> | null>(null);
@@ -551,6 +553,7 @@ export function AttendanceScreen() {
         </p>
       )}
       {!listed && event.isOwner && <ErrorLine error={err} />}
+      <UnsavedLine show={unsaved && !listed && event.isOwner} />
       {event.isOwner && plan && unused.length + handled.length > 0 && (
         <details className="og-skipped" open>
           <summary>

@@ -260,7 +260,8 @@ export function GuestsScreen() {
     try {
       const o = await event.overview.refetch();
       const rr = await record.refetch();
-      if (o.isError || rr.isError || !o.data || !rr.data) {
+      // never a file with who sent a payment, or what it was, silently missing either
+      if (o.isError || rr.isError || !o.data || !rr.data || rr.data.unreadTxs) {
         setDownloadError(true);
         return;
       }
@@ -711,6 +712,7 @@ export function GuestsScreen() {
             canTurnAway={open}
             hasNames={Object.keys(luma.names).length > 0}
             search={search}
+            unchecked={event.overview.isRefetchError}
           />
         </GlassCard>
       )}

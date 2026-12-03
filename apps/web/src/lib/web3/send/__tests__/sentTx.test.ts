@@ -1,4 +1,12 @@
-import type { Address, Hash } from "viem";
+import {
+  encodeAbiParameters,
+  parseAbi,
+  parseEventLogs,
+  toEventSelector,
+  type Address,
+  type Hash,
+  type Hex,
+} from "viem";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -7,6 +15,7 @@ import {
   createSentTxStore,
   DROPPED_AFTER_MS,
   reconcileSentTx,
+  safeExecutionOf,
   sentTxKey,
   type SentTx,
 } from "../sentTx";
@@ -323,20 +332,126 @@ describe("a Safe or smart account's send", () => {
     expect(store.read(1, EVENT, ALICE)).not.toBeNull();
   });
 
-  it("is mined once the Safe executes it, as the transaction that carried it", async () => {
+  it.each(["1.3.0", "1.4.1"] as const)(
+    "is mined once a Safe %s executes it, as the transaction that carried it",
+    async (version) => {
+      const hash = (version === "1.3.0" ? `0x${"a1".repeat(32)}` : `0x${"a2".repeat(32)}`) as Hash;
+      const store = createSentTxStore(memoryStorage());
+      store.save(safe({ hash }));
+      const fake = { ...chain(), ...safeChain([executionLog(version, "ExecutionSuccess", hash, 40n)], 60n) };
+      const result = await reconcileSentTx(
+        fake as unknown as Client,
+        store,
+        { chainId: 1, contract: EVENT, account: ALICE },
+        NOW,
+      );
+      expect(result).toMatchObject({ outcome: "mined", record: { hash: NEWER } });
+      expect(store.read(1, EVENT, ALICE)?.hash).toBe(NEWER);
+    },
+  );
+
+  it.each(["1.3.0", "1.4.1"] as const)("fails once a Safe %s's execution of it fails", async (version) => {
+    const hash = (version === "1.3.0" ? `0x${"b1".repeat(32)}` : `0x${"b2".repeat(32)}`) as Hash;
     const store = createSentTxStore(memoryStorage());
-    store.save(safe());
-    const fake = {
-      ...chain(),
-      getLogs: vi.fn(async () => [{ eventName: "ExecutionSuccess", args: { txHash: HASH }, transactionHash: NEWER }]),
-    };
-    const result = await reconcileSentTx(
-      fake as unknown as Client,
-      store,
-      { chainId: 1, contract: EVENT, account: ALICE },
-      NOW,
-    );
-    expect(result).toMatchObject({ outcome: "mined", record: { hash: NEWER } });
-    expect(store.read(1, EVENT, ALICE)?.hash).toBe(NEWER);
+    store.save(safe({ hash }));
+    const fake = { ...chain(), ...safeChain([executionLog(version, "ExecutionFailure", hash, 40n)], 60n) };
+    await expect(
+      reconcileSentTx(fake as unknown as Client, store, { chainId: 1, contract: EVENT, account: ALICE }, NOW),
+    ).resolves.toMatchObject({ outcome: "failed", record: { hash: NEWER } });
+    expect(store.read(1, EVENT, ALICE)).toBeNull();
+  });
+
+  it("is still pending when the Safe executed another transaction", async () => {
+    const hash = `0x${"c1".repeat(32)}` as Hash;
+    const store = createSentTxStore(memoryStorage());
+    store.save(safe({ hash }));
+    const fake = { ...chain(), ...safeChain([executionLog("1.4.1", "ExecutionSuccess", HASH, 40n)], 60n) };
+    await expect(
+      reconcileSentTx(fake as unknown as Client, store, { chainId: 1, contract: EVENT, account: ALICE }, NOW),
+    ).resolves.toMatchObject({ outcome: "pending" });
+  });
+
+  it("reads the Safe's history in chunks from the block it was sent at, then only the new blocks", async () => {
+    const hash = `0x${"d1".repeat(32)}` as Hash;
+    const store = createSentTxStore(memoryStorage());
+    store.save(safe({ hash, fromBlock: "1000" }));
+    const safeLogs = safeChain([], 12_000n);
+    const fake = { ...chain(), getBlockNumber: safeLogs.getBlockNumber, getLogs: safeLogs.getLogs };
+    const where = { chainId: 1, contract: EVENT, account: ALICE };
+    await reconcileSentTx(fake as unknown as Client, store, where, NOW);
+    const first = fake.getLogs.mock.calls.map(([p]) => [p.fromBlock, p.toBlock]);
+    expect(first).toEqual([
+      [1000n, 5999n],
+      [6000n, 10_999n],
+      [11_000n, 12_000n],
+    ]);
+    safeLogs.latest = 12_010n;
+    await reconcileSentTx(fake as unknown as Client, store, where, NOW);
+    // the last 64 blocks are read again, as a reorg may still change them
+    expect(fake.getLogs.mock.calls.slice(3).map(([p]) => [p.fromBlock, p.toBlock])).toEqual([[11_937n, 12_010n]]);
   });
 });
+
+describe("safeExecutionOf", () => {
+  it.each(["1.3.0", "1.4.1"] as const)("reads a Safe %s log", (version) => {
+    expect(safeExecutionOf(executionLog(version, "ExecutionSuccess", HASH, 1n))).toEqual({
+      txHash: HASH,
+      success: true,
+    });
+    expect(safeExecutionOf(executionLog(version, "ExecutionFailure", HASH, 1n))).toEqual({
+      txHash: HASH,
+      success: false,
+    });
+  });
+
+  it("ignores another event", () => {
+    expect(safeExecutionOf({ topics: [`0x${"00".repeat(32)}`, HASH], data: "0x" })).toBeNull();
+  });
+});
+
+const SAFE_ABI = parseAbi([
+  "event ExecutionSuccess(bytes32 txHash, uint256 payment)",
+  "event ExecutionFailure(bytes32 txHash, uint256 payment)",
+]);
+
+/** A log as the Safe emits it: v1.3.0 puts txHash in the data, v1.4.1 indexes it (`bytes32 indexed txHash`). */
+function executionLog(
+  version: "1.3.0" | "1.4.1",
+  name: "ExecutionSuccess" | "ExecutionFailure",
+  txHash: Hash,
+  blockNumber: bigint,
+) {
+  const topic = toEventSelector(`${name}(bytes32,uint256)`);
+  const payment = encodeAbiParameters([{ type: "uint256" }], [0n]);
+  return {
+    address: ALICE,
+    blockHash: NEWER,
+    blockNumber,
+    logIndex: 0,
+    transactionHash: NEWER,
+    transactionIndex: 0,
+    removed: false,
+    ...(version === "1.4.1"
+      ? { topics: [topic, txHash] as [Hex, ...Hex[]], data: payment }
+      : {
+          topics: [topic] as [Hex, ...Hex[]],
+          data: encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [txHash, 0n]),
+        }),
+  };
+}
+
+/** A Safe's logs, decoded the way viem's getLogs does (not strict: a log in the other layout is kept, undecoded). */
+function safeChain(logs: ReturnType<typeof executionLog>[], latest: bigint) {
+  const fake = {
+    latest,
+    getBlockNumber: vi.fn(async () => fake.latest),
+    getLogs: vi.fn(async (p: { fromBlock: bigint; toBlock: bigint }) =>
+      parseEventLogs({
+        abi: SAFE_ABI,
+        strict: false,
+        logs: logs.filter((l) => l.blockNumber >= p.fromBlock && l.blockNumber <= p.toBlock),
+      }),
+    ),
+  };
+  return fake;
+}

@@ -225,6 +225,8 @@ export interface DepositInput {
     switchFailed?: "declined" | "failed";
     /** The wallet is restoring the last session (page load), not a connect the guest started. */
     restoring?: boolean;
+    /** The last Connect press could not load the wallet list (the connection dropped): nothing opened. */
+    pickerFailed?: boolean;
   };
   /** ETH, read from the app's chain. */
   balance?: bigint;
@@ -465,8 +467,18 @@ export const DEFAULT_FOOT = "Then give Luma your deposit link.";
  * after the event (no refund then), so the card says that before a deposit.
  */
 export const LIVE_FOOT = "Not on the final list? No refund.";
+/**
+ * A check-in alone does not bring the deposit back: only the organiser's attendance list (or a challenge sent in
+ * time) does, so a guest is told to check the list after the event. Short: it fits a 375px-wide card.
+ */
+export const AFTER_EVENT_LINE = (live: boolean) =>
+  live ? "Check in on Luma, then check the list." : "Come and check in, then check the list.";
+/** Before the list is closed: a guest left off who does not challenge in time loses the deposit. */
+export const CHECK_LIST_LINE = "Check you are on it, or challenge in time.";
 /** The line a live event's deposit card leads with, where it has room. */
 export const LIVE_LINE = "Started: deposit once you are let in.";
+/** A Connect press whose wallet list did not load (the connection dropped): nothing opened. */
+const PICKER_FAILED: StatusLine = { text: "Could not open the wallet list. Try again.", tone: "err" };
 export { CLOSE_SLACK };
 /** A guest Kleros ruled did not come: the status in place of a button (the deposit and the Kleros fee are gone). */
 export const LOST_BOTH = "Deposit and fee not returned";
@@ -687,16 +699,14 @@ function depositViewInner(input: DepositInput): DepositView {
           tone: "pri",
         },
         // the organiser adds themselves for free on the Attendance tab: never a paid challenge of their own list
-        { text: input.organiser ? "You can add yourself to the list." : "Left off the list? You can challenge." },
+        { text: input.organiser ? "You can add yourself to the list." : CHECK_LIST_LINE },
       ];
   // once the event has ended, Luma approval is over: the card keeps the proof and says what comes next
   const done = (tx: Hash, when?: number): DepositView => ({
     key: when === undefined ? "done" : "already",
     label: "Deposit sent",
-    // before the end: how the deposit comes back (Luma is where guests are checked in)
-    lines: awaitingList
-      ? awaitingLines
-      : [{ text: live ? "Check in on Luma to get it back." : "Come and check in to get it back." }],
+    // before the end: how the deposit comes back (Luma is where guests are checked in; the list decides)
+    lines: awaitingList ? awaitingLines : [{ text: AFTER_EVENT_LINE(live) }],
     receipt: receipt(tx, when),
     ...(awaitingList
       ? { action: "none" as const, button: "Waiting for the list", status: true, disabled: true, foot: null }
@@ -1450,9 +1460,7 @@ function depositViewInner(input: DepositInput): DepositView {
           {
             text: listDue ? `The organiser confirms who came by ${listDue}.` : "The organiser is confirming who came.",
           },
-          input.organiser
-            ? { text: "You can add yourself on the Attendance tab." }
-            : { text: "Left off the list? You can challenge." },
+          input.organiser ? { text: "You can add yourself on the Attendance tab." } : { text: CHECK_LIST_LINE },
         ],
         amount,
         undefined,
@@ -1538,7 +1546,8 @@ function depositViewInner(input: DepositInput): DepositView {
                 },
               ]
             : [
-                { text: "Were you there? Challenge to be added.", tone: "warn" },
+                // the contract's rule: left off and no challenge by the close, the deposit goes to those listed
+                { text: "Left off? Challenge, or lose your deposit.", tone: "warn" },
                 { text: `Challenges close ${timeText(input.challengeEndsAt)}.` },
               ],
         action: "challenge",
@@ -1782,26 +1791,36 @@ function depositViewInner(input: DepositInput): DepositView {
             glyph: "ring",
             foot: null,
           }
-        : wallet.asked && !wallet.hasProvider
+        : wallet.pickerFailed
           ? {
               key,
               label: "Refundable deposit",
-              lines: [
-                { text: "No wallet found in this browser." },
-                { text: "Choose a wallet app, or use its browser." },
-              ],
+              lines: [PICKER_FAILED],
               action: "connect",
               button: "Connect wallet",
+              shake: true,
               foot: null,
             }
-          : {
-              key,
-              label: "Refundable deposit",
-              lines: [{ text: first }, { text: ask }],
-              action: "connect",
-              button: "Connect wallet",
-              foot: null,
-            };
+          : wallet.asked && !wallet.hasProvider
+            ? {
+                key,
+                label: "Refundable deposit",
+                lines: [
+                  { text: "No wallet found in this browser." },
+                  { text: "Choose a wallet app, or use its browser." },
+                ],
+                action: "connect",
+                button: "Connect wallet",
+                foot: null,
+              }
+            : {
+                key,
+                label: "Refundable deposit",
+                lines: [{ text: first }, { text: ask }],
+                action: "connect",
+                button: "Connect wallet",
+                foot: null,
+              };
 
   // this wallet's own deposit that failed on chain (reverted: only the fee was spent) or was refused before it was
   // sent, once deposits have closed or the event has filled: the card still says so, with the transaction
@@ -1938,6 +1957,17 @@ function depositViewInner(input: DepositInput): DepositView {
         action: "none",
         button: "Approve in your wallet",
         glyph: "ring",
+        foot: depositFoot,
+      };
+    // the wallet list did not load: nothing opened, so it is not "no wallet found"
+    if (wallet.pickerFailed)
+      return {
+        key: "rest",
+        label: "Refundable deposit",
+        lines: [PICKER_FAILED],
+        action: "connect",
+        button: "Connect wallet",
+        shake: true,
         foot: depositFoot,
       };
     // the picker closed without a wallet in this browser: point to WalletConnect or the wallet app's browser

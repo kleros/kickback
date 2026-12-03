@@ -25,6 +25,23 @@
   font-size: 14px;
   line-height: 20px;
 }
+/* a guest should check something first: the Luma page does not link back, or the times on chain are off */
+.ev-warning {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in oklab, var(--kb-warn) 45%, transparent);
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--kb-warn) 8%, transparent);
+  color: var(--kb-text-2);
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.ev-warning strong {
+  color: var(--kb-warn);
+}
+.ev-times {
+  margin-top: 12px;
+}
 
 .kb-ticket {
   --kb-edge: linear-gradient(
@@ -807,7 +824,8 @@
   border: 0;
   border-radius: var(--kb-r-row);
 }
-.ed-maps {
+.ed-maps,
+.ed-show-map {
   display: inline-flex;
   align-items: center;
   gap: 4px;

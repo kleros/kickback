@@ -96,6 +96,12 @@ export function statusTone(status: string): "ok" | "warn" | "err" | "end" {
   return "warn";
 }
 
+/**
+ * The create form's hint under the Luma link: the link is written on Ethereum when the event is created, where anyone
+ * can read it and nobody can remove it (also the link of a private Luma event).
+ */
+export const LUMA_LINK_HINT = "Required. Guests register there. The link is public on Ethereum for good.";
+
 export const TYPED_WORDS = {
   close: "CLOSE",
   noShow: "NOSHOW",

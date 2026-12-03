@@ -16,6 +16,7 @@ const luma: LumaDetails = {
   hosts: [],
   moreHosts: 0,
   venue: null,
+  linked: [],
 };
 const form: FillForm = { name: "", start: "2026-12-07T18:00", end: "2026-12-07T22:00", zone: "UTC", datesTyped: "" };
 const zones = ["UTC", "Asia/Kolkata", "Europe/London"];

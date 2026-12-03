@@ -1,4 +1,14 @@
-import { isAddress, isAddressEqual, parseAbi, type Address, type Hash, type PublicClient } from "viem";
+import { getLogsChunked, readLogsSince, type LogScan } from "@kickback/core";
+import {
+  isAddress,
+  isAddressEqual,
+  parseAbi,
+  toEventSelector,
+  type Address,
+  type Hash,
+  type Hex,
+  type PublicClient,
+} from "viem";
 
 /**
  * The last transaction this browser sent to a contract, saved as soon as the wallet gave its hash, so a reload
@@ -146,13 +156,38 @@ export function classifySentTx(record: SentTx, reads: SentTxReads, now: number):
 }
 
 type SentTxClient = Pick<PublicClient, "getTransactionReceipt" | "getTransactionCount" | "getTransaction"> &
-  Partial<Pick<PublicClient, "getLogs">>;
+  Partial<Pick<PublicClient, "getLogs" | "getBlockNumber">>;
 
-/** A Safe's execution of a queued transaction: `txHash` is the Safe transaction hash its wallet app returned. */
+/**
+ * A Safe's execution of a queued transaction: `txHash` is the Safe transaction hash its wallet app returned. Only the
+ * topic filter: Safe v1.3.0 puts `txHash` in the data, v1.4.1 indexes it, under the same topic.
+ */
 const SAFE_EXECUTION = parseAbi([
   "event ExecutionSuccess(bytes32 txHash, uint256 payment)",
   "event ExecutionFailure(bytes32 txHash, uint256 payment)",
 ]);
+const EXECUTION_SUCCESS = toEventSelector("ExecutionSuccess(bytes32,uint256)");
+const EXECUTION_FAILURE = toEventSelector("ExecutionFailure(bytes32,uint256)");
+
+export interface RawLog {
+  topics: readonly Hex[];
+  data: Hex;
+  blockNumber: bigint | null;
+  transactionHash: Hash | null;
+}
+
+/** The Safe transaction hash and outcome of an ExecutionSuccess or ExecutionFailure log, from Safe v1.3.0 or v1.4.1. */
+export function safeExecutionOf(log: Pick<RawLog, "topics" | "data">): { txHash: Hash; success: boolean } | null {
+  const topic = log.topics[0]?.toLowerCase();
+  if (topic !== EXECUTION_SUCCESS && topic !== EXECUTION_FAILURE) return null;
+  // v1.4.1: ExecutionSuccess(bytes32 indexed txHash, uint256 payment); v1.3.0: both in the data
+  const txHash = log.topics.length > 1 ? log.topics[1] : log.data.length >= 130 ? log.data.slice(0, 66) : undefined;
+  if (!txHash || !/^0x[0-9a-fA-F]{64}$/.test(txHash)) return null;
+  return { txHash: txHash as Hash, success: topic === EXECUTION_SUCCESS };
+}
+
+/** Each queued send's scan so far: a poll every few seconds reads only the blocks since the last one. */
+const SAFE_SCANS = new Map<string, LogScan<RawLog>>();
 
 /**
  * A contract account's queued send, found executed on chain: the Safe's ExecutionSuccess or ExecutionFailure log for
@@ -162,16 +197,33 @@ async function findSafeExecution(
   client: SentTxClient,
   record: SentTx,
 ): Promise<{ hash: Hash; success: boolean } | null> {
-  if (!client.getLogs || record.fromBlock === undefined) return null;
-  const logs = await client.getLogs({
-    address: record.account,
-    events: SAFE_EXECUTION,
-    fromBlock: BigInt(record.fromBlock),
-    toBlock: "latest",
-  });
-  const hit = logs.find((log) => log.args.txHash?.toLowerCase() === record.hash.toLowerCase());
+  if (!client.getLogs || !client.getBlockNumber || record.fromBlock === undefined) return null;
+  const getLogs = client.getLogs;
+  const mine = (log: RawLog) => safeExecutionOf(log)?.txHash.toLowerCase() === record.hash.toLowerCase();
+  const latest = await client.getBlockNumber({ cacheTime: 0 });
+  // the Safe's own executions only, in chunks a public RPC answers; only this send's log is kept
+  const logs = await readLogsSince(
+    SAFE_SCANS,
+    `${record.chainId}:${record.account.toLowerCase()}:${record.hash.toLowerCase()}`,
+    BigInt(record.fromBlock),
+    latest,
+    async (from, to) =>
+      (
+        await getLogsChunked<RawLog>(
+          {
+            getLogs: ({ fromBlock, toBlock }) =>
+              getLogs({ address: record.account, events: SAFE_EXECUTION, fromBlock, toBlock }),
+          },
+          from,
+          to,
+          undefined,
+          { retries: 0, stopWhen: (found) => found.some(mine) },
+        )
+      ).filter(mine),
+  );
+  const hit = logs[0];
   if (!hit?.transactionHash) return null;
-  return { hash: hit.transactionHash, success: hit.eventName === "ExecutionSuccess" };
+  return { hash: hit.transactionHash, success: safeExecutionOf(hit)!.success };
 }
 
 const orNull = <T>(read: Promise<T>): Promise<T | null> =>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { addNames, readNames, type LumaBook } from "../model/lumaBook";
+import { addNames, lumaUnsaved, readNames, type LumaBook } from "../model/lumaBook";
 
 /**
  * The organiser's local Luma names and request statuses for one event, shared by the tabs. Names belong to the organiser
@@ -37,4 +37,16 @@ export function useLumaBook(contract: string, owner: string | undefined, enabled
   );
   const lumaOf = useCallback((wallet: string) => names[wallet.toLowerCase()]?.luma, [names]);
   return { names: enabled ? names : {}, add, nameOf, lumaOf };
+}
+
+/** True while something the organiser loaded for this event could not be kept in this browser (storage full or blocked). */
+export function useLumaUnsaved(contract: string | undefined): boolean {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const load = () => setFailed(!!contract && lumaUnsaved(contract));
+    load();
+    window.addEventListener("kb-luma-unsaved", load);
+    return () => window.removeEventListener("kb-luma-unsaved", load);
+  }, [contract]);
+  return failed;
 }

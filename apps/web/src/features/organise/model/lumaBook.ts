@@ -1,9 +1,10 @@
-import { cleanName } from "@kickback/core";
+import { cleanName, detectColumns, normAddress, parseCsv } from "@kickback/core";
 
 /**
  * Names and request statuses from Luma exports, kept in this browser only
  * (localStorage, per event and per organiser wallet), shown only while the organiser's wallet is connected. A wallet
  * that later becomes the organiser of the same event (a handover) starts with nothing and loads its own export. Never sent anywhere: guest names and emails stay on the organiser's device.
+ * Nothing is kept for good: a value read more than {@link LUMA_KEEP_DAYS} days after it was last saved is dropped.
  */
 export interface LumaPerson {
   name: string;
@@ -43,10 +44,46 @@ function key(contract: string, kind: OwnedKind, owner: string): string {
   return k;
 }
 
+/** Guest data is kept this long after it was last saved in this browser, then dropped when next read. */
+/** Longer than the longest settlement window (90 days after the end) plus a month: nothing is dropped mid-event. */
+export const LUMA_KEEP_DAYS = 150;
+const KEEP_MS = LUMA_KEEP_DAYS * 24 * 60 * 60 * 1000;
+
+/** What is kept: the value and when it was saved (Date.now()). */
+interface Kept<T> {
+  savedAt: number;
+  value: T;
+}
+const isKept = (v: unknown): v is Kept<unknown> =>
+  !!v && typeof v === "object" && typeof (v as Kept<unknown>).savedAt === "number" && "value" in v;
+
 function read<T>(k: string): T | null {
   try {
     const raw = window.localStorage.getItem(k);
-    return raw ? (JSON.parse(raw) as T) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    const now = Date.now();
+    if (isKept(parsed)) {
+      // too old (or dated far ahead by a wrong clock): dropped
+      if (now - parsed.savedAt > KEEP_MS || parsed.savedAt - now > KEEP_MS) {
+        remove(k);
+        return null;
+      }
+      return parsed.value as T;
+    }
+    // kept before it had a date: dated from its own load time when it has one, otherwise from now
+    const at = (parsed as { at?: unknown } | null)?.at;
+    const savedAt = typeof at === "number" && at <= now ? at : now;
+    if (now - savedAt > KEEP_MS) {
+      remove(k);
+      return null;
+    }
+    try {
+      window.localStorage.setItem(k, JSON.stringify({ savedAt, value: parsed } satisfies Kept<unknown>));
+    } catch {
+      // storage full: it is read as it is, and dated next time
+    }
+    return parsed as T;
   } catch {
     return null;
   }
@@ -60,12 +97,61 @@ function remove(k: string) {
   }
 }
 
-function write(k: string, value: unknown) {
+/** The keys whose last save failed (storage full or blocked). */
+const unsaved = new Set<string>();
+
+/** Whether something the organiser loaded for this event could not be kept in this browser (storage full or blocked). */
+export const lumaUnsaved = (contract: string): boolean =>
+  [...unsaved].some((k) => k.includes(`:${contract.toLowerCase()}`));
+
+function markUnsaved(k: string, failed: boolean) {
+  if (failed === unsaved.has(k)) return;
+  if (failed) unsaved.add(k);
+  else unsaved.delete(k);
+  window.dispatchEvent(new Event("kb-luma-unsaved"));
+}
+
+/** Saves a value with the time it was saved; false when this browser would not keep it (storage full or blocked). */
+function write(k: string, value: unknown): boolean {
   try {
-    window.localStorage.setItem(k, JSON.stringify(value));
+    window.localStorage.setItem(k, JSON.stringify({ savedAt: Date.now(), value } satisfies Kept<unknown>));
+    markUnsaved(k, false);
+    return true;
   } catch {
-    // storage blocked: the names just won't be remembered
+    // storage full or blocked: an older copy is not left to look current, and the organiser is told
+    remove(k);
+    markUnsaved(k, true);
+    return false;
   }
+}
+
+/** Removes a saved value: nothing is kept, so nothing failed to be kept either. */
+function forget(k: string) {
+  remove(k);
+  markUnsaved(k, false);
+}
+
+/**
+ * Only the columns of a Luma export that this site reads (name, email, ticket, Luma status, check-in time and
+ * wallet): phone numbers, answers to questions, ticket links and the rest are not kept. Read back, it gives the same
+ * rows as the whole export. With no wallet column, any column holding an address is kept too (the check-in list
+ * falls back to it).
+ */
+export function slimLumaCsv(text: string): string {
+  const rows = parseCsv(text);
+  const cols = detectColumns(rows[0] ? Object.keys(rows[0]) : []);
+  const used = new Set(
+    [cols.name, cols.email, cols.ticket, cols.approval, cols.checkedIn, cols.wallet].filter(
+      (h): h is string => h !== undefined,
+    ),
+  );
+  if (!cols.wallet) for (const r of rows) for (const [h, v] of Object.entries(r)) if (normAddress(v)) used.add(h);
+  // in the export's own order; a short row stays short (its missing cells do not become empty ones)
+  const keep = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter((h) => used.has(h));
+  const cell = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const line = (cells: string[]) => (cells.length ? cells.map(cell).join(",") : cell(""));
+  // every row stays a row, even one with no kept cell (an empty quoted cell is not an empty line)
+  return [line(keep), ...rows.map((r) => line(keep.filter((h) => h in r).map((h) => r[h]!)))].join("\n") + "\n";
 }
 
 /** The saved names, cleaned of invisible characters (an export saved before they were removed reads clean too). */
@@ -97,7 +183,10 @@ export function addNames(
   return book;
 }
 
-/** The last Luma export loaded for this event (its raw text), so the match list comes back after a reload. */
+/**
+ * The last Luma export loaded for this event, so the match list comes back after a reload. Only the columns this
+ * site reads are kept ({@link slimLumaCsv}), never the whole export.
+ */
 export interface SavedExport {
   name: string;
   text: string;
@@ -108,8 +197,21 @@ export interface SavedExport {
 export const readExport = (contract: string, owner: string): SavedExport | null =>
   read<SavedExport>(key(contract, "export", owner));
 
-export function writeExport(contract: string, owner: string, file: SavedExport) {
-  write(key(contract, "export", owner), file);
+/** Saves the export (the columns this site reads); false when this browser would not keep it. */
+export function writeExport(contract: string, owner: string, file: SavedExport): boolean {
+  return writeCsv(key(contract, "export", owner), file);
+}
+
+function writeCsv(k: string, file: { text: string }): boolean {
+  let text: string;
+  try {
+    text = slimLumaCsv(file.text);
+  } catch {
+    // not a CSV this site can read: nothing is kept
+    forget(k);
+    return false;
+  }
+  return write(k, { ...file, text });
 }
 
 /** The last Luma check-in export loaded on the Attendance tab, and the organiser's ticks on it. */
@@ -125,8 +227,9 @@ export interface SavedCheckin {
 export const readCheckin = (contract: string, owner: string): SavedCheckin | null =>
   read<SavedCheckin>(key(contract, "checkin", owner));
 
-export function writeCheckin(contract: string, owner: string, value: SavedCheckin) {
-  write(key(contract, "checkin", owner), value);
+/** Saves the check-in export (the columns this site reads); false when this browser would not keep it. */
+export function writeCheckin(contract: string, owner: string, value: SavedCheckin): boolean {
+  return writeCsv(key(contract, "checkin", owner), value);
 }
 
 /**
@@ -138,9 +241,10 @@ export const readTicks = (contract: string, owner: string): string[] | null => {
   return Array.isArray(t) ? t.filter((w): w is string => typeof w === "string") : null;
 };
 
-export function writeTicks(contract: string, owner: string, ticks: readonly string[] | null) {
-  if (ticks) write(key(contract, "ticks", owner), ticks);
-  else remove(key(contract, "ticks", owner));
+export function writeTicks(contract: string, owner: string, ticks: readonly string[] | null): boolean {
+  if (ticks) return write(key(contract, "ticks", owner), ticks);
+  forget(key(contract, "ticks", owner));
+  return true;
 }
 
 /**
@@ -148,20 +252,20 @@ export function writeTicks(contract: string, owner: string, ticks: readonly stri
  * loaded (that export names them too); with none, they go with it, so no name is left that nothing explains.
  */
 export function forgetCheckin(contract: string, owner: string) {
-  remove(key(contract, "checkin", owner));
-  remove(key(contract, "ticks", owner));
-  if (readExport(contract, owner) === null) remove(key(contract, "names", owner));
+  forget(key(contract, "checkin", owner));
+  forget(key(contract, "ticks", owner));
+  if (readExport(contract, owner) === null) forget(key(contract, "names", owner));
   window.dispatchEvent(new Event("kb-luma"));
 }
 
 /** Forgets the guests' names only (the exports, ticks and door checks stay). */
 export function forgetNames(contract: string, owner: string) {
-  remove(key(contract, "names", owner));
+  forget(key(contract, "names", owner));
   window.dispatchEvent(new Event("kb-luma"));
 }
 
 /** Forgets the saved exports and the names they gave; the door checks stay, so nobody is approved twice. */
 export function forgetLuma(contract: string, owner: string) {
-  for (const kind of ["export", "checkin", "ticks", "names"] as const) remove(key(contract, kind, owner));
+  for (const kind of ["export", "checkin", "ticks", "names"] as const) forget(key(contract, kind, owner));
   window.dispatchEvent(new Event("kb-luma"));
 }

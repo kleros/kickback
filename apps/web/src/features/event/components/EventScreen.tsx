@@ -15,6 +15,7 @@ import { ReceiptExtras } from "./ReceiptExtras";
 import { RedirectDialog } from "./RedirectDialog";
 import { TicketCard } from "./TicketCard";
 import { TicketSkeleton } from "./TicketSkeleton";
+import { TimesWarning } from "./TimesWarning";
 import {
   EventRefused,
   useBlockTime,
@@ -103,6 +104,8 @@ function LoadedEvent({ event, from, offline }: { event: KickbackEvent; from?: st
             court: COURT,
           }}
         />
+        {/* under the card, so the card does not move when Luma answers */}
+        <TimesWarning event={event} now={controller.now} />
         <ReceiptExtras view={controller.view} {...share} />
         {controller.wallet && (
           <RedirectDialog

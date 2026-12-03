@@ -7,7 +7,8 @@ import { Button } from "react-aria-components";
 import { CopyTextButton } from "@/components/ui/CopyButton";
 import { Disclosure } from "@/components/ui/Disclosure";
 
-import { CSV_ERROR, ErrorLine, FilePick } from "./parts";
+import { CSV_ERROR, ErrorLine, FilePick, UnsavedLine } from "./parts";
+import { useLumaUnsaved } from "../hooks/useLumaBook";
 import { guestMatcher } from "../model/guestSearch";
 import { forgetLuma, forgetNames, readExport, writeExport } from "../model/lumaBook";
 import { hasWalletColumn, matchLuma, type LumaMatchRow } from "../model/lumaMatch";
@@ -38,6 +39,7 @@ export function LumaMatch({
   canTurnAway = false,
   hasNames = false,
   search = "",
+  unchecked = false,
 }: {
   /** The event: the last export loaded for it is kept in this browser. */
   contract?: string;
@@ -60,6 +62,8 @@ export function LumaMatch({
   search?: string;
   /** Called with the parsed rows, so names can be shown next to wallets on this device. */
   onRows?: (rows: readonly LumaMatchRow[]) => void;
+  /** The latest read of the deposits failed: a request shown with no deposit may have deposited since. */
+  unchecked?: boolean;
 }) {
   const [csv, setCsv] = useState<{ name: string; text: string; at?: number } | null>(null);
   // the export loaded last time (raw text only: the matches are worked out again against today's deposits)
@@ -78,6 +82,8 @@ export function LumaMatch({
     };
   }, [contract, owner]);
   const [err, setErr] = useState<{ text: string; at: number } | null>(null);
+  // the export (or its names) could not be kept in this browser: it is gone after a reload
+  const unsaved = useLumaUnsaved(contract);
   const rows = useMemo(() => (csv ? matchLuma(csv.text, booked, statuses) : null), [csv, booked, statuses]);
   // without the verified wallet column nothing can be matched: never tell the organiser to decline everyone
   const noWalletCol = csv ? !hasWalletColumn(csv.text) : false;
@@ -87,9 +93,12 @@ export function LumaMatch({
   const toApprove = found.filter((r) => lumaNow(r) === "pending");
   // no deposit at all (a turned-away guest has its own line: it can never deposit, so it is never asked to)
   const noDeposit = (r: LumaMatchRow) => r.match === "none" || r.match === "no-wallet" || r.match === "refunded";
-  const toDecline = rows?.filter((r) => noDeposit(r) && lumaNow(r) === "pending") ?? [];
+  // the deposits could not be read again: a request with no deposit yet is not checked, so none is to be declined
+  const unsure = unchecked && !ended;
+  const notChecked = (r: LumaMatchRow) => unsure && r.match === "none" && !r.dupOf;
+  const toDecline = rows?.filter((r) => noDeposit(r) && !notChecked(r) && lumaNow(r) === "pending") ?? [];
   // approved on Luma, but no deposit (no wallet, or never deposited): their Luma registration still works
-  const wronglyIn = rows?.filter((r) => noDeposit(r) && lumaNow(r) === "approved") ?? [];
+  const wronglyIn = rows?.filter((r) => noDeposit(r) && !notChecked(r) && lumaNow(r) === "approved") ?? [];
   // turned away and refunded, with a request still open on Luma: decline it there
   const awayOpen = rows?.filter((r) => r.match === "turned-away" && !r.dupOf && r.luma !== "declined") ?? [];
   // after the event: everyone who deposited, also those since refunded or turned away
@@ -161,7 +170,7 @@ export function LumaMatch({
                 ? "warn"
                 : ended && (r.dupOf || r.match === "none")
                   ? "end"
-                  : r.dupOf
+                  : r.dupOf || notChecked(r)
                     ? "warn"
                     : MATCH_TONE[r.match]
             }
@@ -176,7 +185,9 @@ export function LumaMatch({
                 ? "Can withdraw deposit"
                 : ended && r.match === "deposit"
                   ? "Had a deposit"
-                  : MATCH_TEXT[r.match]}
+                  : notChecked(r)
+                    ? "Could not check"
+                    : MATCH_TEXT[r.match]}
           </span>
         </span>
       </div>
@@ -200,9 +211,8 @@ export function LumaMatch({
             : "On Luma, open Guests and export the list (CSV), then choose it here. Each request is matched by the wallet Luma verified, so you see at once who has a deposit and can copy their emails. Names and emails stay in this browser only; nothing from the export goes on the blockchain."}
         </p>
         {!ended && (
-          <p className="og-note" data-testid="agent-tip">
-            Tip: checking requests one by one is slow. The easiest way is to let your AI agent do it: give it this page
-            and your Luma event, and it can approve each request as soon as that guest&apos;s deposit shows here.
+          <p className="og-note" data-testid="luma-tip">
+            Tip: when new deposits come in, export from Luma again and load it here. Then copy the emails to approve.
           </p>
         )}
       </div>
@@ -228,6 +238,7 @@ export function LumaMatch({
         testId="luma-csv"
       />
       <ErrorLine error={err} />
+      <UnsavedLine show={unsaved && !!contract && !!owner} />
       {csv && rows && (
         <p className="og-note" data-testid="luma-loaded">
           {csv.at ? `Loaded ${when(Math.floor(csv.at / 1000))}. ` : ""}Luma statuses are from that export; export again
@@ -257,6 +268,11 @@ export function LumaMatch({
         <p className="og-err" role="alert" data-testid="luma-no-wallet">
           This export has no Ethereum wallet column. In the Luma event’s Registration settings, set “ETH Address” to
           Required, then export the guest list again.
+        </p>
+      )}
+      {rows && !noWalletCol && unsure && (
+        <p className="og-err" role="alert" data-testid="luma-unchecked">
+          Could not check the latest deposits. Do not decline anyone yet. Try again in a minute.
         </p>
       )}
       {rows && !noWalletCol && (

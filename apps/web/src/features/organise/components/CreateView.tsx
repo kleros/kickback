@@ -21,7 +21,6 @@ import {
   erc20Abi,
   formatEther,
   formatUnits,
-  getAbiItem,
   isAddress,
   maxUint256,
   parseEventLogs,
@@ -53,7 +52,9 @@ import { ErrorLine, Primary, TxLink } from "./parts";
 import { earlierCreate } from "../model/createEarlier";
 import { lumaFill } from "../model/lumaFill";
 import { gate } from "../model/shared";
+import { LUMA_LINK_HINT } from "../model/view";
 import { browserZone, eventZone, wallClockExists, zonedUnix, zoneLabel, zoneList } from "../model/zone";
+import { findQueuedCreate } from "../operations/queuedCreate";
 import { tx } from "../operations/tx";
 
 /** "2026-11-24T18:00" in the browser's zone, for a datetime-local input. */
@@ -323,16 +324,7 @@ export function CreateScreen() {
     queryKey: ["create-queued", DEFAULT_CHAIN_ID, factory, address, queuedFrom],
     enabled: !!client && !!factory && !!address && queuedFrom !== undefined,
     refetchInterval: 15_000,
-    queryFn: async () => {
-      const logs = await client!.getLogs({
-        address: factory!,
-        event: getAbiItem({ abi: presenceFactoryAbi, name: "EventCreated" }),
-        args: { organiser: address! },
-        fromBlock: BigInt(queuedFrom!),
-        toBlock: "latest",
-      });
-      return logs[0]?.args.eventContract ?? null;
-    },
+    queryFn: () => findQueuedCreate(client!, DEFAULT_CHAIN_ID, factory!, address!, BigInt(queuedFrom!)),
   });
   const queuedContract = queuedEvent.data;
   useEffect(() => {
@@ -632,11 +624,7 @@ export function CreateScreen() {
                   }}
                 />
               </Field>
-              <Field
-                label="Luma event page"
-                full
-                hint="Required. Guests register there; Kickback only holds the deposits."
-              >
+              <Field label="Luma event page" full hint={LUMA_LINK_HINT}>
                 <input
                   className="og-input"
                   type="url"
@@ -913,7 +901,7 @@ function GuestPagePreview({
         ? "Luma did not answer, so the details cannot be shown right now. Guests still see the deposit card and a link to Luma."
         : !luma
           ? "This Luma event is private, so guests see only the deposit card and a link to Luma. Make it public on Luma to show its details here."
-          : "Guests see these details from Luma below the deposit card.";
+          : "Guests see these details from Luma below the deposit card once the Luma description links to the deposit page.";
   return (
     <aside className="og-aside" aria-label="Guest page preview" data-testid="guest-preview">
       <h2 className="og-h2">Guest page preview</h2>

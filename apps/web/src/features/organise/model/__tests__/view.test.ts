@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { when } from "../view";
+import { LUMA_LINK_HINT, when } from "../view";
+
+describe("the create form's Luma link hint", () => {
+  it("says the link is public on Ethereum for good, in one short line", () => {
+    expect(LUMA_LINK_HINT).toMatch(/public on Ethereum for good/);
+    expect(LUMA_LINK_HINT.length).toBeLessThanOrEqual(80);
+  });
+});
 
 describe("when", () => {
   it("leaves out this year, and shows any other year as the guest page does", () => {

@@ -14,7 +14,7 @@ import { STALE_TIME } from "@/lib/query";
 import { useChainTime } from "@/lib/web3/chain-time";
 import { isRejected, isUnknownChain } from "@/lib/web3/chainErrors";
 import { connectWallet, hasInjectedWallet, installedWallets } from "@/lib/web3/connect";
-import { openPicker, usePickerOpen } from "@/lib/web3/picker";
+import { openPicker, usePickerFailed, usePickerOpen } from "@/lib/web3/picker";
 import { SendError, sentTxStore, useSentTx, useSendBusy, useSendHolder } from "@/lib/web3/send";
 import { wagmiConfig } from "@/lib/web3/wagmi";
 
@@ -125,6 +125,7 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
   const { address, chainId, status } = useAccount();
   const client = usePublicClient({ chainId: DEFAULT_CHAIN_ID });
   const modalOpen = usePickerOpen();
+  const pickerFailed = usePickerFailed();
   const { switchChainAsync } = useSwitchChain();
   const [asked, setAsked] = useState(false);
   const [needsChain, setNeedsChain] = useState(false);
@@ -302,6 +303,7 @@ export function useDepositState(event: KickbackEvent, from?: string): DepositCon
       switching,
       switchFailed,
       restoring,
+      pickerFailed: !modalOpen && pickerFailed,
     },
     balance: balance.data?.value,
     fee: fee.data,

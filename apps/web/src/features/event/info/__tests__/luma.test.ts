@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   blocksText,
   cutBlocks,
+  linkedContracts,
+  linksBack,
   LUMA_LIMITS,
   openingBlocks,
   openingText,
@@ -193,6 +195,7 @@ describe("parseLuma", () => {
         hosts: [],
         moreHosts: 0,
         venue: null,
+        linked: [],
       },
     });
   });
@@ -371,6 +374,76 @@ describe("description helpers", () => {
       online: false,
       guestsOnly: true,
     });
+  });
+});
+
+describe("deposit pages the description links to", () => {
+  const A = "0xB09bAAC512ba7D24541bB98a52bd01888B2778f7";
+  const B = "0x1111111111111111111111111111111111111111";
+  const withDescription = (...content: unknown[]) =>
+    structuredClone({
+      ...lumaPublicFull,
+      data: { ...lumaPublicFull.data, description_mirror: { type: "doc", content } },
+    });
+  const para = (text: string, href?: string) => ({
+    type: "paragraph",
+    content: [{ type: "text", text, ...(href ? { marks: [{ type: "link", attrs: { href } }] } : {}) }],
+  });
+
+  it("finds the organiser's deposit line, linked or typed out, in any case", () => {
+    const d = details(
+      withDescription(
+        para("To register, send the refundable deposit here", `https://kickback.kleros.io/event/${A}?from=12`),
+        para(`Or paste https://kickback.kleros.io/event/${B.toUpperCase().replace("0X", "0x")}`),
+      ),
+    );
+    // two deposit pages named: only the one on the deposit line counts
+    expect(d.linked).toEqual([A.toLowerCase()]);
+    expect(linksBack(d, A)).toBe(true);
+    expect(linksBack(d, A.toLowerCase())).toBe(true);
+    expect(linksBack(d, B)).toBe(false);
+    expect(linksBack(d, "0x2222222222222222222222222222222222222222")).toBe(false);
+  });
+
+  it("does not vouch for a copycat page the organiser warns about", () => {
+    const d = details(
+      withDescription(
+        para("To register, send the refundable deposit here", `https://kickback.kleros.io/event/${A}`),
+        para(`Do NOT use https://kickback.kleros.io/event/${B}, it is not ours.`),
+      ),
+    );
+    expect(linksBack(d, A)).toBe(true);
+    expect(linksBack(d, B)).toBe(false);
+    // a single page named anywhere is the event's own link, whatever the wording
+    const one = details(withDescription(para(`Deposit: https://kickback.kleros.io/event/${B}`)));
+    expect(linksBack(one, B)).toBe(true);
+  });
+
+  it("reads the whole description, past the part the page shows", () => {
+    const long = Array.from({ length: 300 }, (_, i) => para(`para ${i} `.repeat(10)));
+    const d = details(withDescription(...long, para(`Deposit: https://kickback.kleros.io/event/${A}`)));
+    expect(blocksText(d.description)).not.toContain("Deposit:");
+    expect(linkedContracts(lumaPublicFull.data.description_mirror)).toEqual([]);
+    expect(d.linked).toEqual([A.toLowerCase()]);
+  });
+
+  it("needs a whole address after /event/, and nothing longer", () => {
+    expect(linkedContracts(para(`https://x.example/event/${A}0`))).toEqual([]);
+    expect(linkedContracts(para(`https://x.example/event/${A.slice(0, -1)}`))).toEqual([]);
+    expect(linkedContracts(para(`https://x.example/events/${A}`))).toEqual([]);
+    expect(linkedContracts(para(A))).toEqual([]);
+  });
+
+  it("drops anything odd from the site's answer in the browser", () => {
+    const read = readLumaResult({
+      visibility: "public",
+      details: { name: "x", linked: [A.toLowerCase(), A, "0x12", 5, null] },
+    });
+    if (read.visibility !== "public") throw new Error("expected public");
+    expect(read.details.linked).toEqual([A.toLowerCase()]);
+    const missing = readLumaResult({ visibility: "public", details: { name: "x" } });
+    if (missing.visibility !== "public") throw new Error("expected public");
+    expect(missing.details.linked).toEqual([]);
   });
 });
 

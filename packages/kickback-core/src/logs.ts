@@ -68,3 +68,36 @@ export async function getLogsChunked<L>(
   }
   return out;
 }
+
+/** Blocks a reorg may still change: about two epochs on Ethereum, after which a block is final. */
+export const REORG_MARGIN = 64n;
+
+/** What a repeated scan has read: its logs up to `through`, a block no reorg will change any more. */
+export interface LogScan<L> {
+  logs: L[];
+  through: bigint;
+}
+
+/**
+ * The logs from `start` to `latest`, reading only the blocks a scan under `key` has not read before. Logs more than
+ * `margin` blocks deep are kept in `cache`; newer ones are read again next time, as a reorg may still change them.
+ * A failed read leaves the cache as it was.
+ */
+export async function readLogsSince<L extends { blockNumber: bigint | null }>(
+  cache: Map<string, LogScan<L>>,
+  key: string,
+  start: bigint,
+  latest: bigint,
+  read: (fromBlock: bigint, toBlock: bigint) => Promise<readonly L[]>,
+  margin: bigint = REORG_MARGIN,
+): Promise<L[]> {
+  const kept = cache.get(key)?.logs ?? [];
+  const from = cache.has(key) ? cache.get(key)!.through + 1n : start;
+  const fresh = from <= latest ? await read(from, latest) : [];
+  const through = latest - margin;
+  if (through >= from) {
+    const settled = fresh.filter((l) => l.blockNumber !== null && l.blockNumber <= through);
+    cache.set(key, { logs: [...kept, ...settled], through });
+  }
+  return [...kept, ...fresh];
+}

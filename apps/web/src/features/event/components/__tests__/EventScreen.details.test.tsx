@@ -34,6 +34,7 @@ vi.mock("../TicketCard", () => ({
     return <div ref={ref} data-testid="ticket" />;
   }),
 }));
+vi.mock("../TimesWarning", () => ({ TimesWarning: () => null }));
 vi.mock("../EventDetails", () => ({ EventDetails: () => <div data-testid="details" /> }));
 vi.mock("../HowItWorks", () => ({
   HowItWorks: ({ depositOpen }: { depositOpen: boolean }) => (

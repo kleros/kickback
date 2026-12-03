@@ -170,7 +170,7 @@ function BackPanel({ amount, refundOnly, live }: { amount: string; refundOnly: R
           </span>
         ) : (
           <span>
-            <b>Attend</b>checked in
+            <b>Attend</b>on the list
           </span>
         )}
         {refundOnly ? (
@@ -535,7 +535,8 @@ function ListPanel({
         </p>
       ) : (
         <p className="how-note" data-testid="challenge-fee">
-          To challenge, you pay the Kleros fee
+          After the event, check that you are on the list. If you are left off and do not challenge in time, you lose
+          your deposit. To challenge, you pay the Kleros fee
           {challengeFee ? ` (currently ${unitsText(challengeFee, 18)} ETH, set by Kleros)` : ""}. If the organiser does
           not answer within {spanText(matchPeriod)}, you can join the list and get the fee back. If they send the case
           to Kleros, they pay the same fee and Kleros jurors decide: whichever side wins gets back what is left of the

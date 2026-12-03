@@ -22,13 +22,13 @@ const STEPS = [
   },
   {
     title: "Show up",
-    body: "Guests are checked in on Luma at the door. After the event, the organiser confirms who came. Anyone left off can challenge, and Kleros jurors decide.",
+    body: "Guests are checked in on Luma at the door. After the event, the organiser confirms who came. Check that you are on the list: anyone left off can challenge in time, and Kleros jurors decide.",
   },
   {
     title: "Get paid",
     body: (
       <>
-        Everyone who came claims their deposit back, plus an equal share of the{" "}
+        Everyone on the final list claims their deposit back, plus an equal share of the{" "}
         <span className="nowrap">no-shows&apos;</span> deposits. No-shows get nothing back.
       </>
     ),

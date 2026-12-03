@@ -32,10 +32,12 @@ it("answers a public event's details with CDN caching, asking api.lu.ma only", a
   expect(body.details.name).toBe("Kleros Builders Night");
   expect(dns).toHaveBeenCalledWith("api.lu.ma");
   expect(fetch.mock.calls[0]![0].href).toBe("https://api.lu.ma/url?url=cc7vxzrr");
-  expect(response.headers.get("Cache-Control")).toBe("public, max-age=60, s-maxage=300, stale-while-revalidate=86400");
+  // stale for at most 5 more minutes: an event made private stops showing its details soon
+  expect(response.headers.get("Cache-Control")).toBe("public, max-age=60, s-maxage=300, stale-while-revalidate=300");
   expect(response.headers.get("Netlify-CDN-Cache-Control")).toBe(
-    "public, s-maxage=300, stale-while-revalidate=86400, durable",
+    "public, s-maxage=300, stale-while-revalidate=300, durable",
   );
+  expect(response.headers.get("Netlify-Vary")).toBe("query=url");
   expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
 });
 
@@ -80,4 +82,26 @@ it("answers 502 for a refused link, a redirect, an oversized body or a slow Luma
   const slow = ask("https://luma.com/three");
   await vi.advanceTimersByTimeAsync(2500);
   expect((await slow).status).toBe(502);
+});
+
+it("refuses any parameter other than one url, without asking Luma", async () => {
+  const dns = vi.spyOn(previewTransport, "resolve").mockResolvedValue([publicIP]);
+  vi.spyOn(previewTransport, "fetch").mockImplementation(async () => json(lumaPublicFull));
+  const url = encodeURIComponent("https://luma.com/cc7vxzrr");
+  for (const query of [`url=${url}&x=1`, `x=1&url=${url}`, `url=${url}&url=${url}`, "", "x=1"]) {
+    const response = await GET(new Request(`https://app.test/api/luma?${query}`));
+    expect(response.status).toBe(502);
+  }
+  expect(dns).not.toHaveBeenCalled();
+  expect((await GET(new Request(`https://app.test/api/luma?url=${url}`))).status).toBe(200);
+});
+
+it("fails closed when Luma cannot be asked, never answering details", async () => {
+  vi.spyOn(previewTransport, "resolve").mockResolvedValue([publicIP]);
+  vi.spyOn(previewTransport, "fetch").mockImplementation(async () => {
+    throw new Error("down");
+  });
+  const response = await ask("https://luma.com/cc7vxzrr");
+  expect(response.status).toBe(502);
+  expect(await response.json()).toEqual({ error: "Luma details unavailable." });
 });

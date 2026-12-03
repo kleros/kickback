@@ -49,6 +49,12 @@ export interface LumaDetails {
   /** Named hosts beyond the first LUMA_LIMITS.hosts, shown as "+N more". */
   moreHosts: number;
   venue: LumaVenue | null;
+  /**
+   * Lower-case contract addresses the whole description links to as /event/<address> (the organiser's "send the
+   * deposit here" line), read before the description is cut. A guest page shows Luma's details only when its own
+   * contract is one of them.
+   */
+  linked: string[];
 }
 /** What any holder of the link sees on Luma even for a private event: only for filling in the create form. */
 export interface LumaBasics {
@@ -61,7 +67,7 @@ export interface LumaBasics {
 export type LumaResult =
   { visibility: "public"; details: LumaDetails } | { visibility: "private"; basics?: LumaBasics };
 
-export const LUMA_LIMITS = { depth: 20, blocks: 200, chars: 6000, nodes: 20_000, hosts: 8 } as const;
+export const LUMA_LIMITS = { depth: 20, blocks: 200, chars: 6000, nodes: 20_000, hosts: 8, linked: 20 } as const;
 const IMAGE_PROXY = "/api/preview/image?url=";
 
 const INVISIBLE = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/gu;
@@ -211,6 +217,67 @@ export function parseDescription(doc: unknown): LumaBlock[] {
   return walk.blocks;
 }
 
+const DEPOSIT_PAGE = /\/event\/(0x[0-9a-f]{40})(?![0-9a-z])/gi;
+
+/** The wording of the line organisers paste: "To register, send the refundable deposit here: <link>". */
+const DEPOSIT_WORDING = /refundable deposit|deposit here/i;
+
+/** Every string under a node (its text and its links' hrefs), bounded by the walk's count. */
+function strings(node: unknown, budget: { left: number }, out: string[]) {
+  const stack: unknown[] = [node];
+  while (stack.length && budget.left-- > 0) {
+    const n = stack.pop();
+    if (typeof n === "string") out.push(n);
+    else if (Array.isArray(n)) for (const child of n) stack.push(child);
+    else if (isObject(n)) for (const value of Object.values(n)) stack.push(value);
+  }
+  return out;
+}
+
+const TEXT_BLOCKS = new Set(["paragraph", "heading"]);
+
+/**
+ * The deposit page (/event/<address>) the description vouches for, from the whole of Luma's document (not only the
+ * part the page shows), in its text or its links. When it names a single deposit page, that one. When it names more
+ * than one (for example a warning about a copycat page next to the real link), only the ones on a line worded like
+ * the deposit line ("send the refundable deposit here"): a mere mention of another address vouches for nothing.
+ * Lower-case addresses, at most LUMA_LIMITS.linked.
+ */
+export function linkedContracts(doc: unknown): string[] {
+  const all = new Set<string>();
+  const onDepositLine = new Set<string>();
+  // the answer is at most LUMA_MAX_BYTES, so the walk is bounded; the count only guards against odd shapes
+  const budget = { left: 200_000 };
+  const stack: unknown[] = [doc];
+  while (stack.length && budget.left-- > 0 && all.size < LUMA_LIMITS.linked) {
+    const node = stack.pop();
+    if (Array.isArray(node)) {
+      for (const child of node) stack.push(child);
+    } else if (isObject(node)) {
+      if (typeof node.type === "string" && TEXT_BLOCKS.has(node.type)) {
+        const texts = strings(node, budget, []);
+        const found = texts.flatMap((t) => [...t.matchAll(DEPOSIT_PAGE)].map((m) => m[1]!.toLowerCase()));
+        const deposit = DEPOSIT_WORDING.test(strings(node.content, { left: 20_000 }, []).join(" "));
+        for (const address of found) {
+          all.add(address);
+          if (deposit) onDepositLine.add(address);
+        }
+      } else {
+        for (const value of Object.values(node)) stack.push(value);
+      }
+    } else if (typeof node === "string") {
+      // text outside a paragraph or heading (an odd shape): still read
+      for (const match of node.matchAll(DEPOSIT_PAGE)) all.add(match[1]!.toLowerCase());
+    }
+  }
+  const chosen = all.size <= 1 ? all : onDepositLine;
+  return [...chosen].slice(0, LUMA_LIMITS.linked);
+}
+
+/** The Luma page vouches for this deposit page: its description links to /event/<contract>. */
+export const linksBack = (luma: Pick<LumaDetails, "linked">, contract: string): boolean =>
+  luma.linked.includes(contract.toLowerCase());
+
 function parseVenue(event: Record<string, unknown>): LumaVenue | null {
   if (event.location_type === "online")
     return { title: null, place: "Online", mapQuery: null, online: true, guestsOnly: false };
@@ -287,6 +354,7 @@ export function parseLuma(json: unknown): LumaResult {
       hosts,
       moreHosts,
       venue: parseVenue(event),
+      linked: linkedContracts(data.description_mirror),
     },
   };
 }
@@ -459,6 +527,11 @@ export function readLumaResult(data: unknown): LumaResult {
       hosts,
       moreHosts,
       venue,
+      linked: Array.isArray(d.linked)
+        ? d.linked
+            .filter((a): a is string => typeof a === "string" && /^0x[0-9a-f]{40}$/.test(a))
+            .slice(0, LUMA_LIMITS.linked)
+        : [],
     },
   };
 }

@@ -30,6 +30,12 @@ type Verdict = {
   wallet?: string;
 } | null;
 
+const COULD_NOT_CHECK: Verdict = {
+  tone: "warn",
+  title: "Could not check: try again",
+  text: "The network did not answer.",
+};
+
 /** The full address, with the first 6 and last 4 characters stressed: what people compare by eye. */
 function WalletText({ wallet }: { wallet: string }) {
   return (
@@ -239,6 +245,16 @@ export function GuestCheck({
         )
       : undefined;
 
+  /**
+   * The live read failed. A deposit the list read a few seconds ago still counts (a status only moves forward), but a
+   * wallet missing from it may have just deposited: say the check failed, never "no deposit".
+   */
+  const unchecked = (wallet: string) => {
+    const cached = guests.find((g) => g.wallet.toLowerCase() === wallet.toLowerCase())?.status ?? 0;
+    if (cached > 0) setChecked({ wallet, viaTx: false });
+    else setResult(COULD_NOT_CHECK);
+  };
+
   const check = async (value: string) => {
     latest.current = value;
     setResult(null);
@@ -295,7 +311,7 @@ export function GuestCheck({
           setResult(
             e instanceof TransactionNotFoundError || e instanceof TransactionReceiptNotFoundError
               ? { tone: "err", title: "Not found: do not approve", text: "No such transaction on this network." }
-              : { tone: "warn", title: "Could not check: try again", text: "The network did not answer." },
+              : COULD_NOT_CHECK,
           );
       } finally {
         if (latest.current === value) setBusy(false);
@@ -338,6 +354,8 @@ export function GuestCheck({
           liveStatus(wallet as Address),
         ]);
         if (latest.current !== value) return;
+        // no network to read from: never "no deposit" for a wallet that could not be checked
+        if (status === undefined) return unchecked(wallet);
         if (otherEvent)
           return setResult({
             tone: "warn",
@@ -348,11 +366,9 @@ export function GuestCheck({
         // the live read is ahead of the list (a deposit it does not have yet, or a status that moved on): read the
         // list again now, so it never says the guest is not there right under "Deposit found"
         const listed = guests.find((g) => g.wallet.toLowerCase() === wallet.toLowerCase())?.status ?? 0;
-        if (status !== undefined && status !== listed)
-          void queries.invalidateQueries({ queryKey: organiserKey(contract), exact: true });
+        if (status !== listed) void queries.invalidateQueries({ queryKey: organiserKey(contract), exact: true });
       } catch {
-        // the network did not answer: the list read a few seconds ago still counts
-        if (latest.current === value) setChecked({ wallet, viaTx: false });
+        if (latest.current === value) unchecked(wallet);
       } finally {
         if (latest.current === value) setBusy(false);
       }

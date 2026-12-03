@@ -8,6 +8,8 @@ import { mapEmbedUrl } from "@kickback/core";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { ExternalIcon } from "@/components/ui/icons";
 
+import { shortenAddress } from "@/utils/address";
+
 import {
   mapsLink,
   venueMap,
@@ -32,9 +34,14 @@ export interface EventDetailsProps {
   onCoverLoad?: (image: HTMLImageElement) => void;
   /** Luma's details are still loading: the poster's place is held, so the Luma card below does not jump. */
   pendingPoster?: boolean;
+  /** Luma's description does not link to this deposit page: its details are hidden and the organiser is shown. */
+  notLinked?: { organiser: string; href?: string };
 }
 
-/** A run of Luma's text: a link opens Luma's target in a new tab; never HTML. */
+/**
+ * A run of Luma's text: a link opens Luma's target in a new tab, with its domain shown after the organiser's words
+ * (as the extra-link chips do), so the words cannot hide where it goes; never HTML.
+ */
 function Run({ run }: { run: LumaInline }) {
   let node: ReactNode = run.text;
   if (run.italic) node = <em>{node}</em>;
@@ -42,10 +49,40 @@ function Run({ run }: { run: LumaInline }) {
   const safe = run.href ? visibleLink(run.href) : null;
   return safe ? (
     <a className="kb-link" href={safe.href} target="_blank" rel="noopener noreferrer nofollow">
-      {node}
+      {node} <span className="ed-domain">({safe.domain})</span>
     </a>
   ) : (
     node
+  );
+}
+
+/** The Luma page does not link back here: say so, and show the organiser's wallet in full on tap. */
+function NotLinkedNote({ organiser, href }: { organiser: string; href?: string }) {
+  const short = shortenAddress(organiser);
+  return (
+    <div className="ev-warning" role="note" data-testid="luma-not-linked">
+      <p>
+        <strong>This Luma page does not link back here.</strong>
+      </p>
+      <p>Its details are not shown.</p>
+      <p>
+        Organiser{" "}
+        {href ? (
+          <a
+            className="kb-link"
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={organiser}
+            aria-label={`Organiser wallet ${organiser} (opens the block explorer in a new tab)`}
+          >
+            <code>{short}</code>
+          </a>
+        ) : (
+          <code title={organiser}>{short}</code>
+        )}
+      </p>
+    </div>
   );
 }
 
@@ -101,6 +138,28 @@ function Description({ description }: { description: EventDescription }) {
   );
 }
 
+/**
+ * Google's map of the venue, loaded only when the guest asks for it: until then nothing is sent to Google (not the
+ * guest's IP address, not the venue).
+ */
+function MapFrame({ title, src }: { title: string; src: string }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => setShown(false), [src]);
+  return shown ? (
+    <iframe
+      title={title}
+      src={src}
+      loading="lazy"
+      sandbox="allow-scripts allow-same-origin allow-popups"
+      referrerPolicy="no-referrer"
+    />
+  ) : (
+    <button type="button" className="kb-link kb-tap ed-show-map" onClick={() => setShown(true)} data-testid="show-map">
+      Show map
+    </button>
+  );
+}
+
 /** The venue as Luma shows it: the address and its map, only the area, or "Online". */
 function LumaPlace({ venue }: { venue: LumaVenue }) {
   let map: string | null = null;
@@ -121,15 +180,7 @@ function LumaPlace({ venue }: { venue: LumaVenue }) {
       <p>{venue.place}</p>
       {venue.guestsOnly && <p className="ed-label">The exact address is on Luma, for registered guests.</p>}
       {venue.online && <p className="ed-label">The link to join is on Luma, for registered guests.</p>}
-      {map && (
-        <iframe
-          title={`Map of ${venue.title ?? venue.place}`}
-          src={map}
-          loading="lazy"
-          sandbox="allow-scripts allow-same-origin allow-popups"
-          referrerPolicy="no-referrer"
-        />
-      )}
+      {map && <MapFrame title={`Map of ${venue.title ?? venue.place}`} src={map} />}
       {open && (
         <a className="kb-link kb-tap ed-maps" href={open} target="_blank" rel="noopener noreferrer">
           Open in Maps <ExternalIcon size={14} aria-hidden="true" />
@@ -168,15 +219,7 @@ function Venue({ where }: { where: string }) {
     <GlassCard as="section" className="ed-venue">
       <h3>Venue</h3>
       <p>{where}</p>
-      {url && (
-        <iframe
-          title={`Map of ${where}`}
-          src={url}
-          loading="lazy"
-          sandbox="allow-scripts allow-same-origin allow-popups"
-          referrerPolicy="no-referrer"
-        />
-      )}
+      {url && <MapFrame title={`Map of ${where}`} src={url} />}
     </GlassCard>
   );
 }
@@ -191,6 +234,7 @@ export function EventDetailsView({
   ended,
   onCoverLoad,
   pendingPoster = false,
+  notLinked,
 }: EventDetailsProps) {
   // a cover that cannot load (too large for the proxy, Luma slow) is dropped: the poster keeps its title and date
   const [coverFailed, setCoverFailed] = useState(false);
@@ -215,7 +259,8 @@ export function EventDetailsView({
     !registration &&
     !hasDescription &&
     !showCover &&
-    !links.length
+    !links.length &&
+    !notLinked
   )
     return null;
   return (
@@ -226,6 +271,7 @@ export function EventDetailsView({
       style={{ "--ed-tint": tint } as CSSProperties}
     >
       <div className="kb-narrow ed-content">
+        {notLinked && <NotLinkedNote {...notLinked} />}
         {coverUrl && (title || details.when || showCover) && (
           <GlassCard as="header" className="ed-poster">
             {coverUrl && !coverFailed && (

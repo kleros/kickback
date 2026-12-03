@@ -21,15 +21,17 @@ export interface PickerState {
   opening: boolean;
   /** The picker is open. */
   open: boolean;
+  /** The last press could not load the picker (the connection dropped): Connect says so until the next press. */
+  failed: boolean;
 }
 
-const CLOSED: PickerState = { opening: false, open: false };
+const CLOSED: PickerState = { opening: false, open: false, failed: false };
 let state: PickerState = CLOSED;
 const listeners = new Set<() => void>();
 
 function setState(next: Partial<PickerState>) {
   const merged = { ...state, ...next };
-  if (merged.opening === state.opening && merged.open === state.open) return;
+  if (merged.opening === state.opening && merged.open === state.open && merged.failed === state.failed) return;
   state = merged;
   listeners.forEach((listener) => listener());
 }
@@ -47,6 +49,15 @@ export const pickerStore = {
 export function usePickerOpen() {
   const { opening, open } = useSyncExternalStore(pickerStore.subscribe, pickerStore.get, () => CLOSED);
   return opening || open;
+}
+
+/** True when the last press could not load the picker: nothing opened, so Connect says so. */
+export function usePickerFailed() {
+  return useSyncExternalStore(
+    pickerStore.subscribe,
+    () => pickerStore.get().failed,
+    () => false,
+  );
 }
 
 /** How the picker's module is loaded; replaced in unit tests. */
@@ -90,13 +101,15 @@ export function preloadPickerOnIntent() {
 /** Opens the picker on its wallet list, loading it first if it has not loaded yet. */
 export async function openPicker() {
   if (state.opening) return;
-  setState({ opening: true });
+  setState({ opening: true, failed: false });
   try {
     const picker = await loadPicker();
     await picker.open({ view: "Connect" });
     setState({ open: picker.getState().open });
   } catch {
-    // the picker's code did not load (the connection dropped): Connect is pressable again, and loads it again
+    // the picker's code did not load (the connection dropped): Connect is pressable again, loads it again, and says
+    // why nothing opened
+    setState({ failed: true });
   } finally {
     setState({ opening: false });
   }

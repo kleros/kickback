@@ -28,6 +28,24 @@ describe("calendar reminder", () => {
     expect(ics).toContain("Line one\\nLine two\\n\\nhttps://kickback.kleros.io/organise/0xabc");
   });
 
+  it("escapes a bare carriage return, so no text can start a property of its own", () => {
+    const sneaky = {
+      ...entry,
+      title: "Dinner\rATTENDEE:mailto:x@example.com",
+      description: "One\r\nTwo\rThree",
+      url: "https://kickback.kleros.io/organise/0xabc\rORGANIZER:x",
+      uid: "a\r\nb@kickback",
+    };
+    const lines = calendarFile([sneaky], 1796100000).replace(/\r\n /g, "").split("\r\n");
+    // a CR or LF left anywhere but between lines would let a calendar read a new property
+    expect(lines.every((l) => !/[\r\n]/.test(l))).toBe(true);
+    expect(lines).toContain("SUMMARY:Dinner\\nATTENDEE:mailto:x@example.com");
+    expect(lines.some((l) => l.startsWith("ATTENDEE") || l.startsWith("ORGANIZER"))).toBe(false);
+    expect(lines).toContain("UID:ab@kickback");
+    expect(lines).toContain("URL:https://kickback.kleros.io/organise/0xabcORGANIZER:x");
+    expect(lines.find((l) => l.startsWith("DESCRIPTION:One"))).toContain("One\\nTwo\\nThree\\n\\n");
+  });
+
   it("opens Google Calendar and Outlook with the entry filled in", () => {
     const g = new URL(googleCalendarUrl(entry));
     expect(g.origin).toBe("https://calendar.google.com");
