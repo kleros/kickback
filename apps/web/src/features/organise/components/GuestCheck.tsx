@@ -213,13 +213,15 @@ export function GuestCheck({
       return {
         tone: "ok",
         title: "Deposit found: approve",
-        text: "The event has started, so turning them away would no longer refund them. Approve them on Luma. If you cannot let them in, add them to the attendance list after the event, so their deposit comes back.",
+        text: `${viaTx ? "A link only proves that the wallet above deposited, not who sent it: approve only if it is the Ethereum address on their Luma request. " : ""}The event has started, so turning them away would no longer refund them. Approve them on Luma. If you cannot let them in, add them to the attendance list after the event, so their deposit comes back.`,
         wallet,
       };
     return {
       tone: "ok",
       title: "Deposit found: approve",
-      text: viaTx ? "Approve if this is the Ethereum address on their Luma request." : "Approve their request on Luma.",
+      text: viaTx
+        ? "A link only proves that the wallet above deposited, not who sent it: approve only if it is the Ethereum address on their Luma request."
+        : "Approve their request on Luma.",
       wallet,
     };
   };
@@ -383,7 +385,8 @@ export function GuestCheck({
       <p className="og-lede">
         For one guest at a time, such as a walk-in at the door. To approve many at once, use Match all Luma requests
         above. Paste the Ethereum address Luma verified on the request (safest), or the deposit link the guest pasted.
-        It is checked against this event&apos;s deposits on the blockchain, so a fake link fails.
+        It is checked against this event&apos;s deposits on the blockchain, so a fake link fails, but a link only shows
+        which wallet deposited, not who is holding it.
       </p>
       <div className="og-check-row">
         <input
