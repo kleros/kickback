@@ -23,4 +23,6 @@ export const tx = {
   distribute: (event: Address, accounts: readonly Address[]) =>
     call(event, encodeFunctionData({ abi: presenceEventAbi, functionName: "distribute", args: [accounts] })),
   cancel: (event: Address) => call(event, encodeFunctionData({ abi: presenceEventAbi, functionName: "cancel" })),
+  acceptOwnership: (event: Address) =>
+    call(event, encodeFunctionData({ abi: presenceEventAbi, functionName: "acceptOwnership" })),
 };

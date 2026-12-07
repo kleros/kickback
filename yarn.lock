@@ -2402,7 +2402,6 @@ __metadata:
     "@kickback/prettier-config": "workspace:*"
     "@kickback/typescript-config": "workspace:*"
     "@types/node": "npm:^22.15.30"
-    csv-parse: "npm:^5.5.6"
     eslint: "npm:^9.28.0"
     ethers: "npm:^6.13.5"
     prettier: "npm:^3.7.4"
@@ -7234,13 +7233,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"csv-parse@npm:^5.5.6":
-  version: 5.6.0
-  resolution: "csv-parse@npm:5.6.0"
-  checksum: 10c0/52f5e6c45359902e0c8e57fc2eeed41366dc6b6d283b495b538dd50c8e8510413d6f924096ea056319cbbb8ed26e111c3a3485d7985c021bcf5abaa9e92425c7
-  languageName: node
-  linkType: hard
-
 "dargs@npm:^8.0.0":
   version: 8.1.0
   resolution: "dargs@npm:8.1.0"
@@ -12048,22 +12040,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"qr-code-styling@npm:^1.9.2":
-  version: 1.9.2
-  resolution: "qr-code-styling@npm:1.9.2"
-  dependencies:
-    qrcode-generator: "npm:^1.4.4"
-  checksum: 10c0/6296e115776ec7788dacc62f2ec0e54d861cfa2a82676bcf9adc693e8bce33552bd6bd92c9ff0478d2bff8610243f7010d7bd7bf85cf96fb41d8b60a36fa56e0
-  languageName: node
-  linkType: hard
-
-"qrcode-generator@npm:^1.4.4":
-  version: 1.5.2
-  resolution: "qrcode-generator@npm:1.5.2"
-  checksum: 10c0/4e0a43ba1c0212cf8ec39654cc7a5bebda96ee00453dc5732e98af4cf681c6786d2c189d4657d8d4fa6486f07573c1edb85fbb7af5e78972f843b7db8457a9b7
-  languageName: node
-  linkType: hard
-
 "qrcode@npm:1.5.3":
   version: 1.5.3
   resolution: "qrcode@npm:1.5.3"
@@ -14735,7 +14711,6 @@ __metadata:
     next-themes: "npm:^0.4.6"
     postcss: "npm:^8.5.19"
     prettier: "npm:^3.7.4"
-    qr-code-styling: "npm:^1.9.2"
     react: "npm:^18.3.1"
     react-aria-components: "npm:^1.22.1"
     react-dom: "npm:^18.3.1"

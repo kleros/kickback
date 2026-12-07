@@ -1,8 +1,19 @@
 import { presenceEventAbi, presenceFactoryAbi } from "@kickback/contracts";
-import { getAddress, isAddressEqual, zeroAddress, type Address, type PublicClient } from "viem";
+import {
+  AbiDecodingDataSizeTooSmallError,
+  AbiDecodingZeroDataError,
+  BaseError,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  getAddress,
+  isAddressEqual,
+  zeroAddress,
+  type Address,
+  type PublicClient,
+} from "viem";
 
 import { KickbackError, shortMessage } from "./kickbackError";
-import { isContractCode } from "./logs";
+import { getLogsChunked, isContractCode } from "./logs";
 import { isAddressStrict } from "./text";
 
 /** The Proof of Presence contracts on one network. */
@@ -47,6 +58,8 @@ export interface EventInfo {
   payoutShare: bigint;
   reservedPool: bigint;
   challengeEscrow: bigint;
+  /** What the contract still owes wallets that refused a pushed payment (refunds and shares), in the event's asset. */
+  owedTotal: bigint;
   /** ETH each side of a challenge pays: Kleros's fee for the case. */
   challengeDeposit: bigint;
   challengePeriod: number;
@@ -79,7 +92,19 @@ const FIELDS = [
   "disputeResolver",
   "arbitrator",
   "arbitrationSettings",
+  "owedTotal",
 ] as const;
+
+/**
+ * The deposit asset's symbol as the pages show it. A token that calls itself "ETH" (or has no symbol) must never
+ * read as real ETH, which challenge money is paid in on the same pages: it becomes "ETH-token" ("token").
+ */
+export function tokenSymbol(token: Address, symbol: string): string {
+  if (isAddressEqual(token, zeroAddress)) return symbol;
+  const s = symbol.trim();
+  if (!s) return "token";
+  return s.toUpperCase() === "ETH" ? `${s}-token` : symbol;
+}
 
 /**
  * The event at `address`, read on-chain and checked against `protocol`: the factory that made it
@@ -98,15 +123,39 @@ export async function readEvent(
       "NOT_KICKBACK",
     );
   const contract = getAddress(String(address).toLowerCase());
-  if (!isContractCode(await client.getCode({ address: contract })))
-    throw new KickbackError(`There is no contract at ${contract} on this network.`, "NO_KICKBACK_CONTRACT");
-  let r;
-  try {
-    // one round of reads (viem batches them into one request when the transport allows it)
-    r = await Promise.all(
+  // one round: the code, the fields and the factory's listing are asked for together (viem batches them into one
+  // request when the transport allows it), and judged below in order, so the first problem found is the one reported
+  const [code, fields, listing] = await Promise.allSettled([
+    client.getCode({ address: contract }),
+    Promise.all(
       FIELDS.map((functionName) => client.readContract({ address: contract, abi: presenceEventAbi, functionName })),
-    );
-  } catch (e) {
+    ),
+    protocol
+      ? client.readContract({
+          address: protocol.factory,
+          abi: presenceFactoryAbi,
+          functionName: "isEvent",
+          args: [contract],
+        })
+      : Promise.resolve(false),
+  ]);
+  // first the code: with none at the address the fields fail too (zero data), which is not a verdict on a contract
+  if (code.status === "rejected") throw code.reason;
+  if (!isContractCode(code.value))
+    throw new KickbackError(`There is no contract at ${contract} on this network.`, "NO_KICKBACK_CONTRACT");
+  if (fields.status === "rejected") {
+    const e: unknown = fields.reason;
+    // only an answer from the contract itself is a verdict on it; network trouble is passed on as it is
+    const verdict =
+      e instanceof BaseError &&
+      !!e.walk(
+        (x) =>
+          x instanceof ContractFunctionZeroDataError ||
+          x instanceof ContractFunctionRevertedError ||
+          x instanceof AbiDecodingZeroDataError ||
+          x instanceof AbiDecodingDataSizeTooSmallError,
+      );
+    if (!verdict) throw e;
     throw new KickbackError(
       `The contract at ${contract} is not a Proof of Presence event (${shortMessage(e)}).`,
       "NOT_KICKBACK",
@@ -136,7 +185,8 @@ export async function readEvent(
     disputeResolver,
     arbitrator,
     settings,
-  ] = r as unknown as [
+    owedTotal,
+  ] = fields.value as unknown as [
     Address,
     Address,
     Address,
@@ -157,16 +207,14 @@ export async function readEvent(
     Address,
     Address,
     readonly [string, string],
+    bigint,
   ];
   if (protocol) {
-    const listed =
-      isAddressEqual(factory, protocol.factory) &&
-      (await client.readContract({
-        address: protocol.factory,
-        abi: presenceFactoryAbi,
-        functionName: "isEvent",
-        args: [contract],
-      }));
+    let listed = false;
+    if (isAddressEqual(factory, protocol.factory)) {
+      if (listing.status === "rejected") throw listing.reason;
+      listed = listing.value;
+    }
     if (!listed)
       throw new KickbackError(
         `The contract at ${contract} looks like an event, but it was not created by this site's factory (${protocol.factory}).`,
@@ -192,7 +240,7 @@ export async function readEvent(
     name,
     url,
     token,
-    symbol,
+    symbol: tokenSymbol(token, symbol),
     decimals: Number(decimals),
     depositAmount,
     eventStart: Number(eventStart),
@@ -208,6 +256,7 @@ export async function readEvent(
     payoutShare,
     reservedPool,
     challengeEscrow,
+    owedTotal,
     challengeDeposit,
     challengePeriod: Number(challengePeriod),
     matchPeriod: Number(matchPeriod),
@@ -291,6 +340,72 @@ export async function eventsOf(client: Pick<PublicClient, "readContract">, facto
     args: [organiser],
   });
   return [...list].reverse();
+}
+
+const OWNERSHIP_TRANSFERRED = {
+  type: "event",
+  name: "OwnershipTransferred",
+  inputs: [
+    { name: "previousOwner", type: "address", indexed: true },
+    { name: "newOwner", type: "address", indexed: true },
+  ],
+} as const;
+
+export type OwnedReadClient = Pick<PublicClient, "readContract" | "getLogs" | "getBlockNumber">;
+
+/**
+ * The events `wallet` organises now, newest first: the ones it created (factory.eventsOf) plus the ones
+ * handed to it (OwnershipTransferred logs with it as the new owner, kept only when the emitter is one of
+ * the factory's events, so an Ownable look-alike is ignored), each checked against its current owner().
+ * A failed owner() read keeps the row.
+ */
+export async function eventsOwnedBy(
+  client: OwnedReadClient,
+  factory: Address,
+  wallet: Address,
+  fromBlock: number | bigint = 0,
+  step?: number,
+): Promise<Address[]> {
+  const created = (await eventsOf(client, factory, wallet)) as Address[];
+  const logs = await getLogsChunked(
+    {
+      getLogs: (range) => client.getLogs({ event: OWNERSHIP_TRANSFERRED, args: { newOwner: wallet }, ...range }),
+      getBlockNumber: () => client.getBlockNumber(),
+    },
+    fromBlock,
+    "latest",
+    step,
+  );
+  // newest handover first
+  const received = [...logs]
+    .sort((a, b) => Number((b.blockNumber ?? 0n) - (a.blockNumber ?? 0n)) || (b.logIndex ?? 0) - (a.logIndex ?? 0))
+    .map((l) => getAddress(l.address));
+  // a creation also logs OwnershipTransferred(0, organiser), so both lists sort by their newest log;
+  // a created event whose log is older than fromBlock keeps the factory's order, after the rest
+  const mine = new Set(created.map((c) => c.toLowerCase()));
+  const seen = new Set<string>();
+  const candidates: { contract: Address; created: boolean }[] = [];
+  for (const contract of [...received, ...created]) {
+    const key = contract.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    candidates.push({ contract, created: mine.has(key) });
+  }
+  const kept = await Promise.all(
+    candidates.map(async ({ contract, created: isCreated }) => {
+      if (!isCreated) {
+        const isEvent = await client
+          .readContract({ address: factory, abi: presenceFactoryAbi, functionName: "isEvent", args: [contract] })
+          .catch(() => false);
+        if (!isEvent) return null;
+      }
+      const owner = await client
+        .readContract({ address: contract, abi: presenceEventAbi, functionName: "owner" })
+        .catch(() => null);
+      return !owner || isAddressEqual(owner, wallet) ? contract : null;
+    }),
+  );
+  return kept.filter((c): c is Address => c !== null);
 }
 
 /** The `limit` newest events of the factory. */

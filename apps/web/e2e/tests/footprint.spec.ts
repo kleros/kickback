@@ -22,7 +22,6 @@ for (const width of [375, 1280] as const)
     for (const state of ["done", "already"]) {
       const receipt = page.locator(`[data-gallery-state="${state}"]`);
       await expect(receipt.getByTestId("share-row")).toBeVisible();
-      await expect(receipt.getByTestId("qr-stub")).toBeVisible();
       const ticket = await receipt.getByTestId("ticket").boundingBox();
       const extras = await receipt.getByTestId("receipt-extras").boundingBox();
       expect(extras!.y).toBeGreaterThanOrEqual(ticket!.y + ticket!.height);
@@ -61,4 +60,49 @@ for (const width of [375, 1280] as const)
       return c.getBoundingClientRect().height;
     });
     expect(live).toBeCloseTo(first, 1);
+  });
+
+/** A long or rounded amount shrinks to fit: its unit and the tick never leave the card on a narrow phone. */
+for (const width of [320, 360, 375] as const)
+  test(`the amount, its unit and the tick stay inside the deposit card at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/dev/deposit-states");
+    await expect(page.locator("[data-gallery-state]")).toHaveCount(GALLERY_STATES.length);
+    await page.evaluate(() => document.fonts.ready);
+    // the card's rise and the tick's pop-in scale them while they play: measure where they come to rest
+    await page.evaluate(() =>
+      Promise.all(
+        [...document.querySelectorAll('[data-testid="ticket"]')]
+          .flatMap((card) => card.getAnimations({ subtree: true }))
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => {})),
+      ),
+    );
+    const over = await page.evaluate(() => {
+      const bad: string[] = [];
+      const cards = [...document.querySelectorAll<HTMLElement>('[data-testid="ticket"]')];
+      for (const state of ["done", "claim"]) {
+        const card = cards.find((c) => c.getAttribute("data-state") === state)!;
+        const hero = card.querySelector<HTMLElement>(".tk-hero")!;
+        const amt = card.querySelector<HTMLElement>(".tk-amount")!;
+        for (const amount of ["≈0.185185", "1234.56789", "≈0.123457", "≈0.0123456789"]) {
+          amt.textContent = amount;
+          amt.classList.toggle("is-precise", amount.length > 10);
+          hero.style.setProperty("--n", String([...amount].length));
+          const right = card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight);
+          for (const sel of [".tk-unit", ".tk-done"]) {
+            const r = card.querySelector(sel)?.getBoundingClientRect().right;
+            // 2px for the tick's pop while it plays
+            if (r !== undefined && r > right + 2) bad.push(`${state} ${amount} ${sel} ${r} > ${right}`);
+          }
+        }
+      }
+      // the receipt keeps its date whole
+      const rc = cards
+        .find((c) => c.getAttribute("data-state") === "already")!
+        .querySelector<HTMLElement>(".tk-rcpt .v")!;
+      if (rc.scrollWidth > rc.clientWidth + 1) bad.push(`receipt cut: ${rc.innerText}`);
+      return bad;
+    });
+    expect(over).toEqual([]);
   });

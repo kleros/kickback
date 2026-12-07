@@ -1,5 +1,7 @@
 import { readableUnits } from "@kickback/core";
-import { isAddress, type Address } from "viem";
+import { formatUnits, isAddress, type Address } from "viem";
+
+import { isShowableTime } from "@/utils/time";
 
 import type { Phase } from "./phase";
 import type { Gate } from "./shared";
@@ -9,19 +11,55 @@ export const assetText = (
   units: bigint | null | undefined,
   asset: { symbol: string; decimals: number } = { symbol: "ETH", decimals: 18 },
 ) => (units === null || units === undefined ? "—" : `${readableUnits(units, asset.decimals)} ${asset.symbol}`);
+/** A configured amount (the deposit, or a whole multiple of it) in full, never rounded: "0.0123456789 ETH". */
+export const exactAssetText = (
+  units: bigint | null | undefined,
+  asset: { symbol: string; decimals: number } = { symbol: "ETH", decimals: 18 },
+) => (units === null || units === undefined ? "—" : `${formatUnits(units, asset.decimals)} ${asset.symbol}`);
 export const ethText = (units: bigint | null | undefined) => assetText(units);
+
+/**
+ * A deadline as the organiser reads it, on this device's clock with its time zone: "Thu 26 Nov, 07:50 GMT", with
+ * the year when it is not this year ("Wed 15 Dec 2027, 09:58 GMT", as the guest page shows it).
+ * The date and the time are each kept on one line; the line can break only after the comma.
+ */
+export const when = (unix: number) => {
+  if (!isShowableTime(unix)) return "Date not available";
+  const d = new Date(unix * 1000);
+  const otherYear = d.getFullYear() !== new Date().getFullYear();
+  return (
+    new Intl.DateTimeFormat("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      ...(otherYear ? { year: "numeric" as const } : {}),
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZoneName: "short",
+    })
+      .format(d)
+      // "Wed, 15 Dec 2027 at 09:58" (some ICU versions) reads "Wed 15 Dec 2027, 09:58", as zonedDateText has it
+      .replace(/^(\w+),? /, "$1 ")
+      .replace(/ at /, ", ")
+      .replace(/ (?!\d{2}:)/g, "\u00a0")
+  );
+};
 
 export type Tone = "live" | "ok" | "warn" | "end";
 
 export const PHASE_TONE: Record<Phase, Tone> = {
-  "Booking open": "live",
+  "Deposits open": "live",
+  "Live now": "live",
   "Attendance due": "warn",
-  "Adding names": "warn",
+  "List not closed": "warn",
   "Challenge window": "live",
+  "Challenges pending": "warn",
   "Payouts ready": "ok",
-  "Paid out": "end",
+  "Payouts released": "end",
   Cancelled: "end",
   "Past the deadline": "warn",
+  Ended: "end",
 };
 
 /**
@@ -40,7 +78,10 @@ export function openAddress(input: string): { address: Address | null; error: st
   const text = input.trim();
   if (!text) return { address: null, error: "Paste the event's contract address." };
   if (!isAddress(text, { strict: false }))
-    return { address: null, error: "That is not a contract address: 0x and 40 hex characters." };
+    return {
+      address: null,
+      error: "That is not a valid address: it starts with 0x, followed by 40 letters and numbers.",
+    };
   return { address: text as Address, error: null };
 }
 
@@ -55,10 +96,16 @@ export function statusTone(status: string): "ok" | "warn" | "err" | "end" {
   return "warn";
 }
 
+/**
+ * The create form's hint under the Luma link: the link is written on Ethereum when the event is created, where anyone
+ * can read it and nobody can remove it (also the link of a private Luma event).
+ */
+export const LUMA_LINK_HINT = "Required. Guests register there. The link is public on Ethereum for good.";
+
 export const TYPED_WORDS = {
-  post: "POST",
+  close: "CLOSE",
   noShow: "NOSHOW",
-  pay: "PAY",
+  release: "RELEASE",
   sweep: "SWEEP",
   cancel: "CANCEL",
 } as const;

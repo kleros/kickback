@@ -15,12 +15,15 @@ export interface DisclosureProps {
   icon?: ReactNode;
   children: ReactNode;
   defaultOpen?: boolean;
+  /** Held open from outside (e.g. while a search shows matching rows inside); the toggle still works otherwise. */
+  forceOpen?: boolean;
   className?: string;
 }
 
 /** Grows its body with grid rows 0fr→1fr; the body stays mounted and inert while closed. */
-export function Disclosure({ title, icon, children, defaultOpen = false, className }: DisclosureProps) {
-  const [open, setOpen] = useState(defaultOpen);
+export function Disclosure({ title, icon, children, defaultOpen = false, forceOpen, className }: DisclosureProps) {
+  const [openState, setOpen] = useState(defaultOpen);
+  const open = forceOpen || openState;
   const id = useId();
 
   return (

@@ -25,7 +25,13 @@ it("pins the connection while retaining TLS host verification and disables conne
   const response = await previewTransport.fetch(url, { address: "1.1.1.1", family: 4 }, signal);
   const [target, options] = request.mock.calls[0]!;
   expect(target).toBe(url);
-  expect(options).toMatchObject({ agent: false, family: 4, signal, headers: { "Accept-Encoding": "identity" } });
+  expect(options).toMatchObject({
+    agent: false,
+    family: 4,
+    signal,
+    // images only by default: the proxy never asks for a page
+    headers: { Accept: "image/png,image/jpeg,image/webp,image/gif", "Accept-Encoding": "identity" },
+  });
   expect(options.rejectUnauthorized).not.toBe(false);
   const callback = vi.fn();
   options.lookup("luma.com", {}, callback);

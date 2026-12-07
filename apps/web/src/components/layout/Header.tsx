@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { useAccount } from "wagmi";
+
+import { ConnectWallet } from "@/components/wallet/ConnectWallet";
 import { WalletChip } from "@/components/wallet/WalletChip";
+
+import { useRestoringWallet } from "@/lib/web3/useRestoringWallet";
 
 import { isSepolia } from "@/config/chains";
 import { paths } from "@/config/paths";
@@ -29,7 +34,7 @@ export function Header() {
         <Link
           href={paths.home.getHref()}
           className="kb-wordmark"
-          aria-label={`${siteConfig.name}, powered by Kleros: home`}
+          aria-label="Proof of Presence, powered by Kleros: home"
         >
           <span className="kb-brand-logo" role="img" aria-label="Kleros" />
           <span className="kb-brand-sep" aria-hidden />
@@ -41,9 +46,6 @@ export function Header() {
               Sepolia test
             </span>
           )}
-          <Link href={paths.organise.getHref()} className="kb-link text-sm">
-            Organise
-          </Link>
           <a
             className="kb-icon-link"
             href={siteConfig.repo}
@@ -53,10 +55,19 @@ export function Header() {
           >
             <GitHubIcon />
           </a>
+          <HeaderConnect />
           <WalletChip />
           <ThemeToggle />
         </div>
       </div>
     </header>
   );
+}
+
+/** Connect wallet in the header while no wallet is connected; the wallet chip takes its place once one is. */
+function HeaderConnect() {
+  const { isConnected } = useAccount();
+  const restoring = useRestoringWallet();
+  if (isConnected || restoring) return null;
+  return <ConnectWallet text="Connect wallet" className="kb-header-connect" quiet />;
 }

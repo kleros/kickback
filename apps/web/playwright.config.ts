@@ -6,6 +6,8 @@ const BASE_URL = process.env.E2E_BASE_URL ?? `http://localhost:${E2E_APP_PORT}`;
 
 // eslint-disable-next-line turbo/no-undeclared-env-vars -- read by Playwright directly, never through a turbo task
 const RPC_PORT = process.env.E2E_RPC_PORT ?? E2E_RPC_PORT;
+// eslint-disable-next-line turbo/no-undeclared-env-vars -- a local opt-in read by Playwright directly
+const PROD = process.env.E2E_PROD;
 
 // set before the workers start, so global-setup and the fixtures' `config/chains` read the servers started here
 process.env.E2E_BASE_URL = BASE_URL;
@@ -29,12 +31,12 @@ export default defineConfig({
     launchOptions: process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {},
   },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] }, testIgnore: /organiser\.spec\.ts/ },
+    { name: "chromium", use: { ...devices["Desktop Chrome"] }, testIgnore: /organiser(-regressions)?\.spec\.ts/ },
     // warps the shared node's clock for good, so it runs after every spec that needs the suite event open
     {
       name: "organiser",
       use: { ...devices["Desktop Chrome"] },
-      testMatch: /organiser\.spec\.ts/,
+      testMatch: /organiser(-regressions)?\.spec\.ts/,
       dependencies: ["chromium"],
     },
   ],
@@ -48,12 +50,20 @@ export default defineConfig({
       timeout: 180_000,
     },
     {
-      command: `yarn next dev --port ${new URL(BASE_URL).port || "80"}`,
+      // E2E_PROD=1 serves a production build made for this suite (lighter than `next dev`, so more runs fit at once);
+      // E2E_PROD=start serves one already built into NEXT_DIST_DIR with the same RPC port
+      command:
+        PROD === "start"
+          ? `yarn next start --port ${new URL(BASE_URL).port || "80"}`
+          : PROD
+            ? `yarn next build && yarn next start --port ${new URL(BASE_URL).port || "80"}`
+            : `yarn next dev --port ${new URL(BASE_URL).port || "80"}`,
       url: BASE_URL,
       reuseExistingServer: false,
-      timeout: 180_000,
+      timeout: PROD ? 600_000 : 180_000,
       env: {
         NEXT_PUBLIC_CHAIN: "hardhat",
+        NEXT_PUBLIC_E2E_MOCK_WALLET: "1",
         NEXT_PUBLIC_LOCAL_RPC_URL: process.env.NEXT_PUBLIC_LOCAL_RPC_URL,
         NEXT_PUBLIC_REOWN_PROJECT_ID: process.env.NEXT_PUBLIC_REOWN_PROJECT_ID || "e2e-placeholder",
       },

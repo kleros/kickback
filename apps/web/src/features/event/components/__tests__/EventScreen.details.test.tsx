@@ -21,6 +21,10 @@ vi.mock("../../api/useEvent", () => ({
     },
   }),
   usePreviewShare: () => ({}),
+  useCreatedBlock: () => ({ data: undefined }),
+  useReleasedBlock: () => ({ data: undefined }),
+  useBlockTime: () => ({ data: undefined }),
+  useChainTime: () => ({ data: undefined }),
 }));
 vi.mock("../../hooks/useReceiptShare", () => ({ useReceiptShare: () => ({ text: "", luma: "", guestLink: "" }) }));
 vi.mock("../../hooks/useDepositState", () => ({ useDepositState: () => controller }));
@@ -30,6 +34,7 @@ vi.mock("../TicketCard", () => ({
     return <div ref={ref} data-testid="ticket" />;
   }),
 }));
+vi.mock("../TimesWarning", () => ({ TimesWarning: () => null }));
 vi.mock("../EventDetails", () => ({ EventDetails: () => <div data-testid="details" /> }));
 vi.mock("../HowItWorks", () => ({
   HowItWorks: ({ depositOpen }: { depositOpen: boolean }) => (

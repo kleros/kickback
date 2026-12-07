@@ -5,11 +5,75 @@
   flex-direction: column;
   gap: 24px;
   width: 100%;
-  max-width: 880px;
+  /* the page container's full width: tables, cards and text all use it */
+  max-width: none;
   margin-inline: auto;
 }
 .og-narrow {
   max-width: 560px;
+}
+
+/* "Manage your events": the heading with "New event?" beside it on a wide screen, then the events across the width */
+@media (min-width: 768px) {
+  .og-page.og-home {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 32px;
+  }
+  .og-home > :first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .og-home > [data-testid="wallet-events"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .og-home > .og-note:last-child {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
+    white-space: nowrap;
+  }
+}
+/* a state with no list (connect, loading, none) is a band across the page, its button on the right from 640px */
+.og-home [data-testid="wallet-events"]:not(:has(.home-events)) {
+  padding: 20px;
+  border-radius: var(--kb-r-panel);
+  background: color-mix(in srgb, var(--kb-glass) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--kb-glass-ring);
+}
+@media (min-width: 640px) {
+  .og-home [data-testid="wallet-events"]:not(:has(.home-events)) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 32px;
+    padding: 20px 24px;
+  }
+}
+
+/* Overview: the counts and the event's details side by side from 1024px */
+.og-overview-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+@media (min-width: 1024px) {
+  .og-overview-cols {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 48px;
+    align-items: start;
+  }
+}
+
+/* the short states (locked, refused, loading): one card in the middle of the page */
+.og-first-screen > .og-card {
+  border-radius: var(--kb-r-panel);
+  background: var(--kb-glass);
+  box-shadow:
+    inset 0 0 0 1px var(--kb-glass-ring),
+    var(--kb-shadow);
 }
 
 /* ---------- event head: name, address, phase in plain words ---------- */
@@ -18,6 +82,10 @@
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+}
+/* the back link is as wide as its text: a tap on the empty row beside it does not leave the page */
+.og-head > .kb-link {
+  align-self: flex-start;
 }
 .og-head-row {
   display: flex;
@@ -92,6 +160,23 @@
     overflow: visible;
   }
 }
+/* on a phone the four tabs share the column, so "Payout" is never cut off */
+@media (max-width: 767px) {
+  .og-nav-scroll .kb-seg {
+    display: flex;
+    width: 100%;
+  }
+  .og-nav-scroll .kb-seg-item {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0 10px;
+  }
+}
+@media (max-width: 359px) {
+  .og-nav-scroll .kb-seg-item {
+    padding: 0 4px;
+  }
+}
 
 /* ---------- headings and copy ---------- */
 .og-h2 {
@@ -109,11 +194,54 @@
   color: var(--kb-text-3);
   font-size: 13px;
   line-height: 18px;
+  /* a long Luma name or a hash breaks inside the card instead of running off a phone screen */
+  overflow-wrap: anywhere;
+}
+/* a note that asks the organiser to look again before sending (a checked-in guest left unticked) */
+.og-note[data-tone="warn"] {
+  color: var(--kb-warn);
+}
+/* rows of a loaded CSV that were not used */
+.og-skipped {
+  padding: 14px 16px;
+  border-radius: var(--kb-r-row);
+  background: var(--kb-sunken);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--kb-text-3);
+}
+.og-skipped summary {
+  cursor: pointer;
+  list-style: none;
+  color: var(--kb-text-2);
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 20px;
+}
+.og-skipped summary::-webkit-details-marker {
+  display: none;
+}
+.og-skipped summary::after {
+  content: " ▾";
+  color: var(--kb-text-3);
+}
+.og-skipped:not([open]) summary::after {
+  content: " ▸";
+}
+.og-skipped ul {
+  margin-top: 8px;
+}
+.og-skipped li {
+  padding: 6px 0;
+  border-top: 1px solid var(--kb-hair);
+  overflow-wrap: anywhere;
 }
 .og-err {
   color: var(--kb-err);
   font-size: 14px;
   line-height: 20px;
+  /* a full wallet address in a refusal wraps inside the card */
+  overflow-wrap: anywhere;
 }
 .og-err[data-shake] {
   animation: og-shake 320ms var(--kb-ease-out);
@@ -141,12 +269,6 @@
     padding: 24px;
   }
 }
-.og-hero-phase {
-  font-size: 34px;
-  line-height: 40px;
-  font-weight: 500;
-  letter-spacing: -0.03em;
-}
 .og-kicker {
   color: var(--kb-text-3);
   font-size: 13px;
@@ -170,10 +292,15 @@
 .og-fig:last-child {
   border-bottom: 0;
 }
+/* a short label ("Each gets") never shrinks into two lines; a long one wraps once it reaches 60% of the row */
 .og-fig dt {
+  flex: 0 0 auto;
+  max-width: 60%;
   color: var(--kb-text-2);
 }
 .og-fig dd {
+  flex: 1 1 0;
+  min-width: 0;
   margin: 0;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -181,6 +308,11 @@
 }
 .og-fig dd .og-note {
   display: block;
+  /* the box sits flush right under its figure, not at the left of the row */
+  margin-left: auto;
+  margin-top: 2px;
+  font-weight: 400;
+  letter-spacing: normal;
 }
 .og-fig-big dd {
   font-size: 22px;
@@ -195,16 +327,53 @@
   align-items: center;
   gap: 12px;
 }
+@media (max-width: 520px) {
+  .og-actions > .kb-btn {
+    flex: 1 1 100%;
+    /* a long label ("Copy 12 pending emails with no deposit") wraps onto two lines inside the card, not past it */
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+}
 .og-locked {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   color: var(--kb-text-2);
   font-size: 13px;
   line-height: 18px;
 }
+/* the organiser page's short states (loading, locked, refused) fill the first screen, so the footer starts below the
+   fold and stays there when one replaces another (136px: the main element's top and bottom padding) */
+.og-first-screen {
+  min-height: calc(100vh - var(--kb-header-h) - 136px);
+  min-height: calc(100dvh - var(--kb-header-h) - 136px);
+}
+/* the locked card's placeholder: its heading, one line of note and the Connect button */
+.og-skel-h2 {
+  height: 24px;
+  width: 75%;
+}
+.og-skel-note {
+  height: 18px;
+  width: 90%;
+}
+.og-skel-btn {
+  height: 52px;
+  width: 100%;
+  max-width: 200px;
+  border-radius: var(--kb-r-btn);
+}
+@media (max-width: 520px) {
+  .og-skel-btn {
+    max-width: none;
+  }
+}
 .og-locked svg {
   flex: none;
+  margin-top: 2px;
 }
 .og-thumb {
   position: sticky;
@@ -220,10 +389,6 @@
   background: var(--kb-chip);
   color: var(--kb-text);
   box-shadow: inset 0 0 0 1px var(--kb-glass-ring);
-}
-.kb-btn.is-quiet[data-disabled]:not([data-pending]) {
-  background: var(--kb-chip);
-  color: var(--kb-text-3);
 }
 
 /* ---------- form ---------- */
@@ -273,9 +438,9 @@
 .og-input[aria-invalid="true"] {
   box-shadow: inset 0 0 0 1px var(--kb-err);
 }
+/* 16px like every input: iOS zooms the page in on focus below that */
 .og-input.is-mono {
   font-family: var(--kb-font-mono);
-  font-size: 14px;
 }
 .og-confirm-input {
   font-family: var(--kb-font-mono);
@@ -349,11 +514,29 @@
 .og-mono {
   font-family: var(--kb-font-mono);
   font-size: 13px;
+  /* an address or hash keeps its own left-to-right order next to any right-to-left name */
+  unicode-bidi: isolate;
+  direction: ltr;
 }
-.og-success {
+/* the turn-away dialog: each guest's name above their short address, the guests apart */
+.og-turn-list {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
+}
+.og-turn-list li {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* a short hash or wallet ("0x7052…e5d1 ↗") never breaks in the middle */
+.og-nowrap {
+  white-space: nowrap;
+}
+/* one sentence that wraps as text: a flex box would put each text run and the link in its own column */
+.og-success {
+  display: block;
+  overflow-wrap: anywhere;
   padding: 14px 16px;
   border-radius: var(--kb-r-row);
   background: color-mix(in oklab, var(--kb-ok) 12%, transparent);
@@ -378,9 +561,13 @@
 }
 .og-file-name {
   font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  /* the label and a long file name wrap rather than being cut, so the end (.csv) stays visible */
+  overflow-wrap: anywhere;
+}
+.og-file > .kb-link,
+.og-file > button {
+  flex: none;
 }
 
 /* ---------- table: rows on a desktop, stacked with expand on a phone ---------- */
@@ -396,7 +583,7 @@
 }
 .og-row-main {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 4px 12px;
   padding: 12px 0;
@@ -418,6 +605,16 @@
 }
 .og-cell-hide {
   display: none;
+}
+.og-cell-luma {
+  font-size: 13px;
+  color: var(--kb-text-2);
+  white-space: nowrap;
+  justify-self: end;
+}
+.og-cell-luma[data-luma="pending"] {
+  color: var(--kb-text);
+  font-weight: 500;
 }
 .og-dot {
   flex: none;
@@ -453,14 +650,30 @@
   font-size: 13px;
   color: var(--kb-text-2);
   cursor: pointer;
+  /* a 44px tap area that reaches into the row's padding, so the row keeps its height */
+  position: relative;
+  min-height: 44px;
+  margin: -12px -8px -12px 0;
+  padding-left: 8px;
+  padding-right: 8px;
 }
 .og-tick input {
   width: 20px;
   height: 20px;
   accent-color: var(--kb-blue);
 }
+/* on a phone the selection bar sticks to the bottom: a tick scrolled or tabbed to lands above it, not under it */
+@media (max-width: 767px) {
+  .og-tick input {
+    scroll-margin-bottom: 180px;
+  }
+}
+.og-tick:has(input:disabled) {
+  opacity: 0.45;
+  cursor: default;
+}
 .og-tick input:disabled {
-  opacity: 0.35;
+  cursor: default;
 }
 .og-row .kb-disc-trigger {
   min-height: 28px;
@@ -503,6 +716,15 @@
     display: block;
     font-size: 14px;
     font-variant-numeric: tabular-nums;
+  }
+  .og-cell-luma {
+    font-size: 14px;
+    justify-self: start;
+    color: inherit;
+    font-weight: inherit;
+  }
+  .og-only-phone {
+    display: none;
   }
   .og-cell-status {
     grid-column: auto;
@@ -550,7 +772,7 @@
   flex-wrap: nowrap;
   justify-content: flex-end;
 }
-.og-selbar .og-actions > * {
+.og-selbar .og-actions > .kb-btn {
   flex: 1 1 0;
   min-width: 0;
   height: 46px;
@@ -560,7 +782,7 @@
   .og-selbar .og-actions {
     flex: 0 1 auto;
   }
-  .og-selbar .og-actions > * {
+  .og-selbar .og-actions > .kb-btn {
     flex: 0 0 auto;
     height: 52px;
     padding: 0 22px;
@@ -646,19 +868,70 @@
 }
 
 /* ---------- create: form beside the preview from 1024 ---------- */
+/* the create page: the form, then the guest page preview (beside it from 1024px, below it on a phone) */
 .og-create {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 40px;
+}
+.og-create-main,
+.og-aside {
+  display: flex;
+  flex-direction: column;
   gap: 24px;
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+}
+.og-aside {
+  gap: 12px;
+}
+.og-fill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: -10px;
+}
+.og-guest-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+.og-guest-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.og-guest-head span {
+  color: var(--kb-text-2);
+  font-size: 14px;
+}
+/* in the preview the details follow the name directly */
+.og-guest-preview .ed-section {
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.og-guest-preview .kb-narrow {
+  max-width: none;
+  padding-inline: 0;
 }
 @media (min-width: 1024px) {
   .og-create {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
     align-items: start;
   }
+  .og-create-main,
+  .og-aside {
+    max-width: none;
+  }
   .og-create .og-aside {
     position: sticky;
     top: calc(var(--kb-header-h) + 16px);
+    max-height: calc(100vh - var(--kb-header-h) - 32px);
+    overflow-y: auto;
   }
 }
 
@@ -679,4 +952,354 @@
   font-size: 16px;
   line-height: 23px;
   font-weight: 500;
+}
+.og-linkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--kb-r-row);
+  background: var(--kb-sunken);
+  box-shadow: inset 0 0 0 1px var(--kb-glass-ring);
+  color: var(--kb-text-2, var(--kb-text));
+  font-family: var(--kb-font-mono);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.og-linkbox > code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* on a phone the wallet Luma has for a request gets its own line under the name, as the deposits list has it */
+@media (max-width: 767px) {
+  .og-table.is-luma .og-cell-lwallet {
+    display: block;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .og-table.is-luma .og-cell-lwallet[data-empty] {
+    display: none;
+  }
+  .og-table.is-luma .og-cell-status {
+    grid-row: 3;
+  }
+  .og-table.is-luma .og-row-main:has(.og-cell-lwallet[data-empty]) .og-cell-status {
+    grid-row: 2;
+  }
+}
+@media (min-width: 768px) {
+  .og-table.is-luma .og-thead,
+  .og-table.is-luma .og-row-main {
+    grid-template-columns: minmax(140px, 1.4fr) 130px 100px minmax(140px, 1fr);
+  }
+}
+
+.og-linkbox .kb-icon-btn {
+  width: 32px;
+  height: 32px;
+}
+/* the description lines are shown whole and wrap, so the organiser can read what they paste */
+.og-linkbox > code.og-luma-text {
+  align-self: stretch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+.og-linkbox:has(.og-luma-text) {
+  align-items: flex-start;
+}
+
+/* ---------- door check ---------- */
+.og-check-row {
+  display: flex;
+  gap: 8px;
+}
+.og-check-row .og-input {
+  flex: 1;
+  min-width: 0;
+}
+.og-paste {
+  flex: none;
+  height: 46px;
+  padding: 0 16px;
+  border-radius: var(--kb-r-btn);
+  background: var(--kb-chip);
+  box-shadow: inset 0 0 0 1px var(--kb-glass-ring);
+  color: var(--kb-text);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.og-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: var(--kb-r-row);
+  background: color-mix(in srgb, var(--og-tone) 14%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--og-tone);
+  --og-tone: var(--kb-warn);
+}
+.og-verdict[data-tone="ok"] {
+  --og-tone: var(--kb-ok);
+}
+.og-verdict[data-tone="err"] {
+  --og-tone: var(--kb-err);
+}
+.og-verdict-title {
+  font-size: 19px;
+  line-height: 24px;
+  font-weight: 700;
+  color: var(--kb-text);
+}
+.og-verdict-title::before {
+  content: "✓ ";
+  color: var(--og-tone);
+}
+.og-verdict[data-tone="err"] .og-verdict-title::before {
+  content: "✕ ";
+}
+.og-verdict[data-tone="warn"] .og-verdict-title::before {
+  content: "! ";
+}
+.og-verdict-wallet {
+  font-family: var(--kb-font-mono);
+  font-size: 15px;
+  line-height: 21px;
+  color: var(--kb-text-2);
+  overflow-wrap: anywhere;
+}
+.og-verdict-wallet b {
+  color: var(--kb-text);
+  font-weight: 700;
+}
+.og-verdict-text {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--kb-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- guests table ---------- */
+.og-cell-wallet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.og-cell-name {
+  display: block;
+  font-family: var(--kb-font-sans, inherit);
+  font-weight: 600;
+  max-width: 100%;
+  min-width: 0;
+  /* a long Luma name wraps (even one long word), so the whole name is readable on a phone */
+  overflow-wrap: anywhere;
+}
+/* a Luma name in the match table wraps, even one long word, so the Luma and deposit cells stay inside the card */
+.og-cell-lname {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.og-new {
+  padding: 1px 7px;
+  border-radius: var(--kb-r-pill);
+  background: color-mix(in srgb, var(--kb-blue) 16%, transparent);
+  color: var(--kb-blue);
+  font-family: var(--kb-font-sans, inherit);
+  font-size: 11px;
+  font-weight: 600;
+}
+/* phones: the name on its own line above the wallet */
+.og-table.is-guests .og-cell-person {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  min-width: 0;
+}
+.og-table.is-guests .og-cell-status {
+  grid-row: 3;
+}
+.og-cell-txs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 14px;
+}
+.og-cell-noname {
+  color: var(--kb-text-3, var(--kb-text-2));
+}
+/* the short address never breaks ("0x15d3…" / "6A65") */
+.og-cell-wallet .og-mono {
+  white-space: nowrap;
+}
+/*
+ * phones: the name, then the wallet with the turn-away tick beside it, then the transactions on their own
+ * full-width line (they can be long), then the status; no name yet: the empty line is skipped
+ */
+@media (max-width: 767px) {
+  .og-table.is-guests .og-cell-wallet {
+    grid-column: 1 / 2;
+    grid-row: 2;
+  }
+  .og-table.is-guests .og-ticks {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .og-table.is-guests .og-cell-txs {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    min-width: 0;
+    /* each transaction link a real tap target, its lines far enough apart for a thumb */
+    row-gap: 8px;
+    align-items: center;
+  }
+  .og-table.is-guests .og-cell-txs > a.kb-link {
+    min-height: 32px;
+    padding: 0 2px;
+  }
+  .og-table.is-guests .og-cell-status {
+    grid-row: 4;
+  }
+  .og-table.is-guests .og-cell-person:has(.og-cell-noname) {
+    display: none;
+  }
+  .og-table.is-guests .og-row-main:has(.og-cell-noname) .og-cell-wallet,
+  .og-table.is-guests .og-row-main:has(.og-cell-noname) .og-ticks {
+    grid-row: 1;
+  }
+  .og-table.is-guests .og-row-main:has(.og-cell-noname) .og-cell-txs {
+    grid-row: 2;
+  }
+  .og-table.is-guests .og-row-main:has(.og-cell-noname) .og-cell-status {
+    grid-row: 3;
+  }
+}
+.og-tick {
+  white-space: nowrap;
+}
+.og-row[data-new] {
+  background: color-mix(in srgb, var(--kb-blue) 5%, transparent);
+}
+@media (min-width: 768px) {
+  .og-table.is-guests .og-thead,
+  .og-table.is-guests .og-row-main {
+    /* the minimums (606px plus 60px of gaps) fit the 720px content box of a 768px iPad in portrait */
+    grid-template-columns: minmax(96px, 1.2fr) minmax(120px, 1.1fr) 88px minmax(96px, 1fr) minmax(110px, 1.2fr) 96px;
+  }
+  .og-table.is-guests .og-cell-person {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .og-table.is-guests .og-cell-status {
+    grid-row: auto;
+  }
+}
+.og-thumb {
+  margin-bottom: 8px;
+}
+.og-page {
+  padding-bottom: 24px;
+}
+
+/* ---------- danger zone ---------- */
+.og-danger {
+  padding: 20px;
+  border-radius: var(--kb-r-card);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kb-err) 45%, transparent);
+}
+@media (min-width: 768px) {
+  .og-danger {
+    padding: 24px;
+  }
+}
+.og-danger .kb-btn.is-quiet:not([data-disabled]) {
+  color: var(--kb-err);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kb-err) 45%, transparent);
+}
+@media (max-width: 520px) {
+  .og-selbar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .og-selbar .og-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .og-selbar .og-actions > .kb-btn {
+    flex: 1 1 auto;
+    min-width: auto;
+    white-space: nowrap;
+    height: 44px;
+  }
+}
+/* a lock reason in the bar sits on its own full-width line under the buttons: the bar grows to fit it */
+.og-selbar > .og-locked {
+  flex: 1 1 100%;
+}
+
+/* a filter checkbox above a list (Attendance: "Show only guests not ticked"): a 44px tall tap area */
+.og-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--kb-text-2);
+  cursor: pointer;
+}
+.og-filter input {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  accent-color: var(--kb-blue);
+}
+
+/* the calendar reminder: the one step the organiser must come back for, so it is hard to miss */
+.og-duty {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: var(--kb-r-row);
+  background: color-mix(in srgb, var(--kb-warn) 12%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--kb-warn);
+}
+.og-duty[data-added] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--kb-glass-ring);
+}
+.og-duty-title {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+  color: var(--kb-text);
+}
+.og-duty .og-note {
+  color: var(--kb-text-2, var(--kb-text));
+  font-size: 14px;
+  line-height: 20px;
+}
+.og-cal-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.og-cal-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.og-cal-file {
+  align-self: flex-start;
+  font-size: 14px;
 }

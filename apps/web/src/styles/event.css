@@ -9,6 +9,8 @@
   font-weight: 600;
   letter-spacing: -0.03em;
   text-wrap: balance;
+  /* a long name without spaces wraps inside the gutters instead of widening the page */
+  overflow-wrap: anywhere;
 }
 .ev-when {
   margin-top: 6px;
@@ -16,6 +18,29 @@
   font-size: 15px;
   line-height: 20px;
   font-variant-numeric: tabular-nums;
+}
+/* a refresh failed: the page keeps what it showed, with this note above the card */
+.ev-offline {
+  margin: -8px 0 12px;
+  font-size: 14px;
+  line-height: 20px;
+}
+/* a guest should check something first: the Luma page does not link back, or the times on chain are off */
+.ev-warning {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in oklab, var(--kb-warn) 45%, transparent);
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--kb-warn) 8%, transparent);
+  color: var(--kb-text-2);
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.ev-warning strong {
+  color: var(--kb-warn);
+}
+.ev-times {
+  margin-top: 12px;
 }
 
 .kb-ticket {
@@ -40,15 +65,30 @@
   font-size: 14px;
   line-height: 20px;
 }
+/* The amount takes the width left beside its unit (and the tick): --n is the amount's characters, --u the unit's,
+   --side the room for the gap and the unit (plus a gap and the 26px tick when shown). About 0.6em per tabular digit;
+   "≈" and "." are narrower, which leaves headroom. Wide cards keep the full size. */
 .tk-hero {
+  --side: calc(var(--u, 3) * 12px + 24px);
   display: flex;
   align-items: center;
   gap: 10px;
   height: 56px;
+  min-width: 0;
   margin-top: 6px;
+  /* a last guard: nothing leaves the card (the margin leaves room for the tick's pop) */
+  overflow: clip;
+  overflow-clip-margin: 6px;
+  container-type: inline-size;
+}
+.tk-hero[data-done] {
+  --side: calc(var(--u, 3) * 12px + 60px);
 }
 .tk-amount {
+  min-width: 0;
+  white-space: nowrap;
   font-size: 46px;
+  font-size: clamp(18px, calc((100cqi - var(--side)) / (var(--n, 4) * 0.6)), 46px);
   line-height: 56px;
   font-weight: 500;
   letter-spacing: -0.03em;
@@ -56,8 +96,10 @@
 }
 .tk-amount.is-precise {
   font-size: clamp(18px, 4.8vw, 28px);
+  font-size: clamp(18px, calc((100cqi - var(--side)) / (var(--n, 11) * 0.6)), 28px);
 }
 .tk-unit {
+  flex-shrink: 0;
   align-self: flex-end;
   padding-bottom: 9px;
   color: var(--kb-text-2);
@@ -66,6 +108,7 @@
   letter-spacing: -0.01em;
 }
 .tk-done {
+  flex-shrink: 0;
   margin-left: auto;
   color: var(--kb-ok);
 }
@@ -85,7 +128,7 @@
   flex-direction: column;
   justify-content: center;
   gap: 6px;
-  height: 52px;
+  min-height: 52px;
   color: var(--kb-text-2);
   font-size: 14px;
   line-height: 20px;
@@ -94,10 +137,10 @@
   height: auto;
   min-height: 52px;
 }
+/* lines wrap only between words, and only on phones too narrow for them (under about 360px) */
 .tk-slot p {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
   font-variant-numeric: tabular-nums;
 }
 .tk-slot .pri {
@@ -110,9 +153,24 @@
   color: var(--kb-err);
 }
 .tk-inline {
-  margin-left: 4px;
+  position: relative;
+  margin-left: 0;
   padding: 0;
   font-size: inherit;
+}
+/* a phone-sized tap area around the inline action; the button box and its focus ring stay text-sized */
+.tk-inline::after {
+  content: "";
+  position: absolute;
+  inset: -12px -6px;
+}
+/* two links side by side on a card line ("Deposit · Refund"): the full 44 px height, but a narrower sideways
+   reach, so neighbouring hit boxes never meet */
+@media (pointer: coarse) {
+  .tk-slot .kb-link.kb-tap::after,
+  .tk-slot .tk-inline::after {
+    inset: -12px -3px;
+  }
 }
 .tk-rcpt {
   display: grid;
@@ -130,12 +188,49 @@
   text-overflow: ellipsis;
   font-size: 13.5px;
 }
+/* under 360px the transaction and its date take two short lines in the same row height: the date is never cut */
+@media (max-width: 359px) {
+  .tk-rcpt .v:has(.tk-when) {
+    white-space: normal;
+    text-overflow: clip;
+    font-size: 11.5px;
+    line-height: 11.5px;
+  }
+  .tk-rcpt .v .tk-when {
+    display: block;
+    white-space: nowrap;
+  }
+  .tk-rcpt .v .tk-sep {
+    display: none;
+  }
+}
+.tk-rcpt .v.tk-select {
+  overflow-x: auto;
+  text-overflow: clip;
+  user-select: all;
+  -webkit-user-select: all;
+}
 .tk-rcpt .acts {
   display: flex;
   gap: 2px;
 }
 .tk-btn {
   margin-top: 18px;
+}
+/* a state with nothing to press: the same 52px as the button, read as a status */
+.tk-status {
+  display: grid;
+  place-items: center;
+  height: 52px;
+  padding: 0 16px;
+  overflow: hidden;
+  border-radius: var(--kb-r-btn);
+  box-shadow: inset 0 0 0 1px var(--kb-hair);
+  color: var(--kb-text-2);
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .tk-foot {
   display: flex;
@@ -149,6 +244,21 @@
   line-height: 20px;
   text-align: center;
   white-space: nowrap;
+}
+@media (max-width: 359px) {
+  .tk-foot {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 20px;
+    row-gap: 2px;
+    white-space: normal;
+  }
+  .tk-foot .tk-sep {
+    display: none;
+  }
+  .tk-foot .kb-link {
+    white-space: nowrap;
+  }
 }
 .tk-verified {
   margin-top: 14px;
@@ -178,7 +288,7 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 30px;
-  padding: 0 10px;
+  padding: 4px 10px;
   border-radius: var(--kb-r-row);
   background: var(--kb-sunken);
   font-size: 13px;
@@ -188,10 +298,17 @@
 }
 .tk-vrow > span:last-child {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 2px;
+  column-gap: 6px;
   min-width: 0;
   text-align: right;
+}
+/* an address never splits: a long row wraps before it instead */
+.tk-vrow .kb-mono {
+  white-space: nowrap;
 }
 
 /* skeleton while the event loads: the card's own footprint */
@@ -217,8 +334,8 @@
 /* ---------- how it works: its own band below the card ---------- */
 .kb-how {
   position: relative;
-  margin-top: 88px;
-  padding-top: 64px;
+  margin-top: 64px;
+  padding-top: 48px;
 }
 .kb-how::before {
   content: "";
@@ -257,9 +374,14 @@
 }
 .how-grid {
   display: grid;
+  /* the panels never grow past the screen, whatever the amounts in them */
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   max-width: 440px;
   margin-inline: auto;
+}
+.how-grid > * {
+  min-width: 0;
 }
 @media (min-width: 960px) {
   .how-title,
@@ -267,12 +389,18 @@
     max-width: 920px;
   }
   .how-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 20px;
   }
 }
+/* a panel stretched to its row's height keeps its body together, centred under the title */
 .how-panel {
+  display: flex;
+  flex-direction: column;
   padding: 24px 24px 22px;
+}
+.how-body {
+  margin-block: auto;
 }
 .how-panel h3 {
   font-size: 17px;
@@ -293,19 +421,36 @@
   font-size: 13px;
   line-height: 18px;
   color: var(--kb-text-2);
+  text-wrap: balance;
 }
 .how-caps.three {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   text-align: center;
 }
 .how-caps.two {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.how-caps.three > *,
+.how-caps.two > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .how-caps.two > :last-child {
   text-align: right;
 }
+/* equal columns, so each caption stays under its dot on the timeline */
 .how-caps.four {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 6px;
+  text-align: center;
+}
+.how-caps.four > span {
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.how-caps .nowrap,
+.how-note .nowrap {
+  white-space: nowrap;
 }
 .how-caps b {
   display: block;
@@ -325,15 +470,37 @@
   font-size: 14px;
 }
 .how-sum b {
+  min-width: 0;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* on wider screens the sum stays on one line */
+@media (min-width: 481px) {
+  .how-sum b {
+    white-space: nowrap;
+  }
+}
+.how-sum-date {
+  text-align: right;
+}
+@media (max-width: 480px) {
+  .how-sum.is-stack {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .how-sum.is-stack .how-sum-date {
+    text-align: left;
+  }
 }
 .how-note {
   margin-top: 12px;
   color: var(--kb-text-3);
   font-size: 13px;
   line-height: 18px;
+  text-wrap: pretty;
 }
 .how-when {
   display: block;
@@ -378,6 +545,15 @@
   fill: color-mix(in oklab, var(--kb-blue) 14%, transparent);
   stroke-width: 2;
 }
+/* a guest whose challenge is still open: neither ticked nor pooled */
+.how-fig .held {
+  fill: color-mix(in oklab, var(--kb-blue) 6%, transparent);
+}
+.how-fig text.q {
+  fill: var(--kb-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
 .how-fig .muted {
   fill: var(--kb-sunken);
   stroke: var(--kb-text-3);
@@ -406,6 +582,16 @@
 .how-fig text.dim {
   fill: var(--kb-text-2);
   font-weight: 400;
+}
+/* on a phone the figure draws at about 0.72 scale: larger type keeps the labels readable */
+@media (max-width: 479px) {
+  .how-fig text {
+    font-size: 16px;
+  }
+  .how-caps.four {
+    font-size: 12px;
+    line-height: 16px;
+  }
 }
 .how-fig .pop {
   transform-box: fill-box;
@@ -477,8 +663,11 @@
 
 .ed-section {
   margin-top: 48px;
-  padding: 40px 0;
+  padding: 40px 0 0;
   border-top: 1px solid var(--kb-hair);
+  /* below the deposit card: drawn only once it comes near, so the card is never kept waiting */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 900px;
 }
 .ed-content {
   display: flex;
@@ -493,8 +682,9 @@
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 1 / 1;
   object-fit: cover;
+  background: color-mix(in oklab, var(--ed-tint, var(--kb-blue)) 12%, transparent);
 }
 .ed-poster-text {
   padding: 24px;
@@ -515,6 +705,35 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.65;
+}
+.ed-description.is-rich {
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ed-description.is-rich p,
+.ed-description.is-rich li {
+  white-space: pre-line;
+}
+.ed-description h3 {
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1.35;
+}
+.ed-description ul,
+.ed-description ol {
+  list-style: disc;
+  padding-left: 1.25em;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ed-description ol {
+  list-style: decimal;
+}
+.ed-description a {
+  overflow-wrap: anywhere;
 }
 .ed-hosts,
 .ed-links {
@@ -538,11 +757,33 @@
 .ed-hosts .ed-label {
   width: 100%;
 }
+.ed-hosts .kb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ed-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
 .ed-preview {
   display: flex;
   flex-direction: column;
   overflow: hidden;
   border-radius: inherit;
+}
+.ed-preview:hover strong,
+.ed-preview:focus-visible strong {
+  text-decoration: underline;
+}
+/* preflight makes svg a block: keep the external-link icon after the title's last word */
+.ed-preview-text strong svg {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-left: 2px;
 }
 .ed-preview img {
   width: 100%;
@@ -567,6 +808,13 @@
 .ed-venue h3 {
   font-weight: 600;
 }
+.ed-venue-name {
+  overflow-wrap: anywhere;
+}
+/* the venue's name sits close to its address, like one block */
+.ed-venue .ed-venue-name + p {
+  margin-top: -8px;
+}
 .ed-venue .kb-btn {
   align-self: flex-start;
 }
@@ -575,6 +823,18 @@
   height: 280px;
   border: 0;
   border-radius: var(--kb-r-row);
+}
+.ed-maps,
+.ed-show-map {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+}
+@media (max-width: 399px) {
+  .ed-venue iframe {
+    height: 220px;
+  }
 }
 .ed-links a {
   display: inline-flex;
@@ -593,18 +853,27 @@
   display: grid;
   gap: 16px;
 }
+/* the 4px padding keeps the focus ring; the negative margin lines the buttons up with the card edge */
 .receipt-share {
   display: flex;
   flex-wrap: nowrap;
-  gap: 12px;
-  max-width: 100%;
+  gap: 8px;
+  max-width: calc(100% + 8px);
   overflow-x: auto;
+  margin: 0 -4px;
   padding: 4px;
 }
 .receipt-share .kb-icon-btn {
   flex: 0 0 44px;
   width: 44px;
   height: 44px;
+  background: var(--kb-chip);
+  box-shadow: inset 0 0 0 1px var(--kb-glass-ring);
+  color: var(--kb-text);
+}
+.receipt-share .kb-icon-btn[data-hovered],
+.receipt-share .kb-icon-btn:hover {
+  box-shadow: inset 0 0 0 1px var(--kb-accent, currentColor);
 }
 .receipt-stub {
   padding: 20px;
@@ -649,5 +918,119 @@
 @media (prefers-reduced-motion: reduce) {
   .receipt-stub.kb-rise {
     animation: none;
+  }
+}
+
+.receipt-share-label {
+  padding: 0 0 6px;
+  color: var(--kb-text-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* ---------- the guest page's layout ----------
+   Phones: one column, the deposit card first (walk-ins deposit from a phone at the door).
+   Tablets: the card centred, then the details and How it works in a wider column (up to 720px) below it.
+   From 1024px: two columns in the page container; the card (with the event's name above it) stays in view on the
+   left while the Luma details and How it works scroll on the right. */
+.ev-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ev-main {
+  width: 100%;
+  max-width: 720px;
+  min-width: 0;
+  margin-inline: auto;
+  container-type: inline-size;
+}
+.ev-main .ed-content,
+.ev-main .how-title,
+.ev-main .how-grid,
+.ev-main .how-cta {
+  max-width: none;
+}
+.ev-main .how-title {
+  margin: 0 0 24px;
+}
+.ev-main .how-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+/*
+ * on a laptop the title and deposit card stay in view beside the details at any window height (her rule: guests
+ * reading the explanation still see the card and the wallet); a card taller than the window scrolls inside itself
+ */
+@media (min-width: 1024px) {
+  .ev-side {
+    position: sticky;
+    top: calc(var(--kb-header-h) + 24px);
+    /* a short laptop window: the card scrolls inside itself, so it stays beside the explanation */
+    max-height: calc(100dvh - var(--kb-header-h) - 48px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    /* room for the card's shadow and focus rings inside the scroll box */
+    padding: 4px 24px 40px;
+    margin: -4px -24px -40px;
+  }
+}
+@media (min-width: 1024px) {
+  .ev-layout {
+    grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+    column-gap: 48px;
+    align-items: start;
+  }
+  .ev-side {
+    margin-inline: 0;
+  }
+  .ev-main {
+    max-width: none;
+  }
+  .ev-main > .ed-section:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+    contain-intrinsic-size: auto 1200px;
+  }
+  .ev-main .kb-how {
+    margin-top: 56px;
+    padding-top: 40px;
+  }
+  .ev-main > .kb-how:first-child {
+    margin-top: 0;
+    padding-top: 0;
+  }
+  .ev-main > .kb-how:first-child::before {
+    display: none;
+  }
+  /* the divider spans this column, not the whole window; no band behind the card's column */
+  .ev-main .kb-how::before {
+    left: 0;
+    width: 100%;
+    translate: none;
+  }
+  .ev-main .kb-how::after {
+    display: none;
+  }
+}
+/* the details column, when wide enough: two panels a row, and the cover beside the event's name */
+@container (min-width: 640px) {
+  .ev-main .how-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px;
+  }
+  .ev-main .ed-poster:has(> .ed-cover) {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .ev-main .ed-poster .ed-cover {
+    height: 100%;
+    aspect-ratio: 1 / 1;
+  }
+  .ev-main .ed-poster-text {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 28px;
   }
 }

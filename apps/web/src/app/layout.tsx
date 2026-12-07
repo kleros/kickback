@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import { headers } from "next/headers";
 
 import { Shell } from "@/components/layout/Shell";
 import { AppProviders } from "@/components/providers/AppProviders";
@@ -46,6 +47,8 @@ const instrumentSerif = localFont({
 });
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // this request's script nonce (src/middleware.ts): reading it renders every page per request, so each has its own
+  const nonce = headers().get("x-nonce") ?? undefined;
   return (
     <html
       lang="en"
@@ -53,7 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
     >
       <body className="flex min-h-screen flex-col">
-        <AppProviders>
+        <AppProviders nonce={nonce}>
           <Web3Providers>
             <Shell>{children}</Shell>
           </Web3Providers>

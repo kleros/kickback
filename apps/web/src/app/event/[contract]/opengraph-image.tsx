@@ -42,7 +42,13 @@ export default async function OpenGraphImage({ params }: { params: { contract: s
         </div>
         <div style={{ display: "flex", fontSize: 28, maxHeight: 72, overflow: "hidden" }}>{ogText(card.date)}</div>
       </div>
-      <div style={{ display: "flex", fontSize: 36 }}>{ogText(card.deposit)}</div>
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 32 }}>
+        <div style={{ display: "flex", fontSize: 36 }}>{ogText(card.deposit)}</div>
+        {/* a quiet maker's mark: the event stays the subject */}
+        <div style={{ display: "flex", flexShrink: 0, fontSize: 22, color: "#f8f9ffa6" }}>
+          Proof of Presence by Kleros
+        </div>
+      </div>
     </div>,
     size,
   );
