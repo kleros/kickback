@@ -225,9 +225,11 @@ export function GuestCheck({
     return {
       tone: "ok",
       title: "Deposit found: approve",
-      text: viaTx
-        ? "A link only proves that the wallet above deposited, not who sent it: approve only if it is the Ethereum address on their Luma request."
-        : "Approve their request on Luma.",
+      text: `${
+        viaTx
+          ? "A link only proves that the wallet above deposited, not who sent it: approve only if it is the Ethereum address on their Luma request."
+          : "Approve their request on Luma."
+      } If you decline them, turn them away in All deposits before the start, so their deposit comes back.`,
       wallet,
     };
   };

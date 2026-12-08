@@ -25,14 +25,16 @@ export async function readEventCard(
   client: Parameters<typeof readEvent>[0],
   contract: string,
   protocol = PROTOCOL,
+  /** The event's time zone from its Luma page, when known: the contract stores none. */
+  zoneOf?: (lumaUrl: string) => Promise<string | null>,
 ): Promise<EventCard> {
   try {
     if (!isAddressStrict(contract) || !protocol) return GENERIC_EVENT_CARD;
     const event = await readEvent(client, contract, protocol);
+    const zone = event.url && zoneOf ? await zoneOf(event.url).catch(() => null) : null;
     return {
       title: displayName(event.name, `${event.contract.slice(0, 6)}…${event.contract.slice(-4)}`),
-      // "Sun 29 Nov 2026": the contract names no time zone, so UTC keeps every server alike
-      date: eventDateText(event.eventStart, null, "UTC").split(",")[0]!,
+      date: cardDate(event.eventStart, zone),
       deposit: `Refundable deposit ${amountText(event.depositAmount, event)}`,
       amount: formatUnits(event.depositAmount, event.decimals),
       unit: event.symbol,
@@ -40,6 +42,21 @@ export async function readEventCard(
   } catch {
     return GENERIC_EVENT_CARD;
   }
+}
+
+/**
+ * The day on the event's own clock ("Tue 8 Dec 2026") when its Luma page names the time zone. Without one, the full
+ * time in UTC ("Tue 8 Dec 2026, 12:30 UTC"): a day alone in UTC can be the day before or after the event's own.
+ */
+export function cardDate(unix: number, zone: string | null): string {
+  if (zone) {
+    try {
+      return eventDateText(unix, null, zone).split(",")[0]!;
+    } catch {
+      // an unknown zone name: fall back to UTC
+    }
+  }
+  return eventDateText(unix, null, "UTC");
 }
 
 export function eventCardMetadata(card: EventCard, contract: string) {

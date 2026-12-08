@@ -210,6 +210,11 @@ test("organiser creates, guests deposit, Luma check-ins pick who came, a challen
   await expect(page.getByText(/challenge window is open/i)).toBeVisible({ timeout: 60_000 });
   await shot(page, "06-list-posted");
   await page.goto(`/organise/${contract}`);
+  await wallet.connect("alice");
+  // nobody else tells guests the list is up: the organiser gets a message to send them on Luma
+  const tell = page.getByTestId("tell-guests");
+  await expect(tell).toContainText("Tell your guests the list is posted");
+  await expect(tell).toContainText(`/event/${contract}`);
   await shot(page, "06b-organiser-overview-challenge-window");
   await page.goto(`/event/${contract}`);
   await wallet.connect(BOB);
