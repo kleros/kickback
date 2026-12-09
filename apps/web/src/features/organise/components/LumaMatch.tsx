@@ -190,7 +190,7 @@ export function LumaMatch({
                   ? "Had a deposit"
                   : notChecked(r)
                     ? "Could not check"
-                    : !ended && declinedPaid.includes(r)
+                    : declinedPaid.includes(r)
                       ? "Deposit, but declined on Luma"
                       : MATCH_TEXT[r.match]}
           </span>
@@ -321,7 +321,7 @@ export function LumaMatch({
                   `${declinedPaid.length} declined ${plural(declinedPaid.length, "request has", "requests have")} a deposit: ${
                     canTurnAway
                       ? `approve ${plural(declinedPaid.length, "it", "them")} on Luma, or turn ${plural(declinedPaid.length, "the guest", "them")} away in All deposits below for a full refund before the start.`
-                      : `approve ${plural(declinedPaid.length, "it", "them")} on Luma, or they lose the deposit if they do not come.`
+                      : `approve ${plural(declinedPaid.length, "it", "them")} on Luma. If they come anyway, add them to the attendance list after the event, so they get their deposit back.`
                   } `}
                 {wronglyIn.length > 0 &&
                   `${wronglyIn.length} approved ${plural(wronglyIn.length, "request has", "requests have")} no deposit (no wallet or never deposited): decline ${plural(wronglyIn.length, "it", "them")} on Luma.`}

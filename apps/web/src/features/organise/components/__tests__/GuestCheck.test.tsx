@@ -52,4 +52,11 @@ describe("Check a guest: a wallet whose live read fails", () => {
     check(WALK_IN);
     await waitFor(() => expect(title()).toBe("No deposit: do not approve"));
   });
+
+  it("for a wallet check (not a pasted link), says how to turn a declined guest away", async () => {
+    client.current = { readContract: vi.fn().mockResolvedValue(1) };
+    check(WALK_IN, [{ wallet: WALK_IN, status: 1 }]);
+    await waitFor(() => expect(title()).toBe("Deposit found: approve"));
+    expect(screen.getByTestId("guest-check-result")).toHaveTextContent("turn them away in All deposits");
+  });
 });

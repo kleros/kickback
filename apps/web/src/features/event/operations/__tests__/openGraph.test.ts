@@ -30,5 +30,4 @@ it("the link card's date is the event's own day when Luma names its time zone, e
   expect(cardDate(1_800_000_000, "Pacific/Honolulu")).toBe("Thu 14 Jan 2027");
   expect(cardDate(1_800_000_000, "Asia/Kolkata")).toBe("Fri 15 Jan 2027");
   expect(cardDate(1_800_000_000, null)).toBe("Fri 15 Jan 2027, 08:00 UTC");
-  expect(cardDate(1_800_000_000, "Not/AZone")).toBe("Fri 15 Jan 2027, 08:00 UTC");
 });

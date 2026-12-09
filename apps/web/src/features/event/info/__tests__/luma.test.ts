@@ -326,6 +326,19 @@ describe("fetchLuma", () => {
     await lumaDetails("https://luma.com/abc", t, 5 * 60_000 + 1);
     expect(t.fetch).toHaveBeenCalledTimes(2);
   });
+
+  it("remembers a failure for a minute, and shares a request already in flight", async () => {
+    const dead = jsonTransport("{not json");
+    await expect(lumaDetails("https://luma.com/dead", dead, 0)).rejects.toThrow();
+    await expect(lumaDetails("https://luma.com/dead", dead, 30_000)).rejects.toThrow();
+    expect(dead.fetch).toHaveBeenCalledOnce();
+    await expect(lumaDetails("https://luma.com/dead", dead, 60_001)).rejects.toThrow();
+    expect(dead.fetch).toHaveBeenCalledTimes(2);
+    const t = jsonTransport(lumaPublicFull);
+    const all = await Promise.all(Array.from({ length: 20 }, () => lumaDetails("https://luma.com/same", t, 0)));
+    expect(t.fetch).toHaveBeenCalledOnce();
+    expect(all.every((r) => r === all[0])).toBe(true);
+  });
 });
 
 describe("description helpers", () => {

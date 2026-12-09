@@ -73,7 +73,9 @@ describe("Match all Luma requests", () => {
       );
       const summary = screen.getByTestId("luma-summary");
       expect(summary).toHaveTextContent("1 declined request has a deposit");
-      expect(summary).toHaveTextContent(canTurnAway ? "turn the guest away" : "lose the deposit");
+      expect(summary).toHaveTextContent(
+        canTurnAway ? "turn the guest away" : "add them to the attendance list after the event",
+      );
       const al = screen.getAllByTestId("luma-row").find((r) => r.textContent?.includes("Al"))!;
       expect(within(al).getByText("Deposit, but declined on Luma")).toBeInTheDocument();
       unmount();

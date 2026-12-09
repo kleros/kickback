@@ -49,14 +49,8 @@ export async function readEventCard(
  * time in UTC ("Tue 8 Dec 2026, 12:30 UTC"): a day alone in UTC can be the day before or after the event's own.
  */
 export function cardDate(unix: number, zone: string | null): string {
-  if (zone) {
-    try {
-      return eventDateText(unix, null, zone).split(",")[0]!;
-    } catch {
-      // an unknown zone name: fall back to UTC
-    }
-  }
-  return eventDateText(unix, null, "UTC");
+  // the zone comes from lib/luma's zone(), which only passes names Intl knows
+  return zone ? eventDateText(unix, null, zone).split(",")[0]! : eventDateText(unix, null, "UTC");
 }
 
 export function eventCardMetadata(card: EventCard, contract: string) {
