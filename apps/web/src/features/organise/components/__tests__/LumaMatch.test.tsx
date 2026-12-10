@@ -54,4 +54,32 @@ describe("Match all Luma requests", () => {
     const al = screen.getAllByTestId("luma-row").find((r) => r.textContent?.includes("Al"))!;
     expect(within(al).getByText("Deposit found")).toBeInTheDocument();
   });
+
+  it("flags a guest who deposited but was declined on Luma, while they can still be refunded", () => {
+    for (const canTurnAway of [true, false]) {
+      writeExport(EVENT, OWNER, {
+        name: "guests.csv",
+        text: ["name,email,approval_status,eth_address", `Al,al@x.io,declined,${A}`].join("\n"),
+        at: Date.now(),
+      });
+      const { unmount } = render(
+        <LumaMatch
+          contract={EVENT}
+          owner={OWNER}
+          booked={[A]}
+          statuses={new Map([[A.toLowerCase(), 1]])}
+          canTurnAway={canTurnAway}
+        />,
+      );
+      const summary = screen.getByTestId("luma-summary");
+      expect(summary).toHaveTextContent("1 declined request has a deposit");
+      expect(summary).toHaveTextContent(
+        canTurnAway ? "turn the guest away" : "add them to the attendance list after the event",
+      );
+      const al = screen.getAllByTestId("luma-row").find((r) => r.textContent?.includes("Al"))!;
+      expect(within(al).getByText("Deposit, but declined on Luma")).toBeInTheDocument();
+      unmount();
+      localStorage.clear();
+    }
+  });
 });

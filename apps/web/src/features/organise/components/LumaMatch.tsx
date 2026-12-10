@@ -101,6 +101,8 @@ export function LumaMatch({
   const wronglyIn = rows?.filter((r) => noDeposit(r) && !notChecked(r) && lumaNow(r) === "approved") ?? [];
   // turned away and refunded, with a request still open on Luma: decline it there
   const awayOpen = rows?.filter((r) => r.match === "turned-away" && !r.dupOf && r.luma !== "declined") ?? [];
+  // deposited, but declined on Luma: they cannot get in, and once the event starts they can no longer be refunded
+  const declinedPaid = found.filter((r) => lumaNow(r) === "declined");
   // after the event: everyone who deposited, also those since refunded or turned away
   const had = rows?.filter((r) => r.match !== "none" && r.match !== "no-wallet" && !r.dupOf) ?? [];
   const hadAway = had.filter((r) => r.match === "turned-away").length;
@@ -134,7 +136,8 @@ export function LumaMatch({
           toDecline.includes(r) ||
           dups.includes(r) ||
           awayOpen.includes(r) ||
-          wronglyIn.includes(r));
+          wronglyIn.includes(r) ||
+          declinedPaid.includes(r));
   const matches = guestMatcher(search);
   const searching = !!search.trim();
   const shownRows = rows?.filter((r) => matches(r.wallet, r)) ?? [];
@@ -170,7 +173,7 @@ export function LumaMatch({
                 ? "warn"
                 : ended && (r.dupOf || r.match === "none")
                   ? "end"
-                  : r.dupOf || notChecked(r)
+                  : r.dupOf || notChecked(r) || (!ended && declinedPaid.includes(r))
                     ? "warn"
                     : MATCH_TONE[r.match]
             }
@@ -187,7 +190,9 @@ export function LumaMatch({
                   ? "Had a deposit"
                   : notChecked(r)
                     ? "Could not check"
-                    : MATCH_TEXT[r.match]}
+                    : declinedPaid.includes(r)
+                      ? "Deposit, but declined on Luma"
+                      : MATCH_TEXT[r.match]}
           </span>
         </span>
       </div>
@@ -312,6 +317,12 @@ export function LumaMatch({
                   `${dups.length} ${plural(dups.length, "request shares", "requests share")} a wallet with another request: decline ${plural(dups.length, "it", "them")} on Luma. `}
                 {awayOpen.length > 0 &&
                   `${awayOpen.length} turned-away ${plural(awayOpen.length, "guest still has a request", "guests still have requests")} on Luma: decline ${plural(awayOpen.length, "it", "them")}. `}
+                {declinedPaid.length > 0 &&
+                  `${declinedPaid.length} declined ${plural(declinedPaid.length, "request has", "requests have")} a deposit: ${
+                    canTurnAway
+                      ? `approve ${plural(declinedPaid.length, "it", "them")} on Luma, or turn ${plural(declinedPaid.length, "the guest", "them")} away in All deposits below for a full refund before the start.`
+                      : `approve ${plural(declinedPaid.length, "it", "them")} on Luma. If they come anyway, add them to the attendance list after the event, so they get their deposit back.`
+                  } `}
                 {wronglyIn.length > 0 &&
                   `${wronglyIn.length} approved ${plural(wronglyIn.length, "request has", "requests have")} no deposit (no wallet or never deposited): decline ${plural(wronglyIn.length, "it", "them")} on Luma.`}
               </p>

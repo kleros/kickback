@@ -56,22 +56,50 @@ export async function fetchLuma(raw: string, transport: PreviewTransport = previ
 }
 
 const MEMO_MS = 5 * 60_000;
+/** A failed answer (dead link, rate limit, timeout) is remembered too, briefly, so pages do not ask again per render. */
+const FAIL_MS = 60_000;
 const MEMO_MAX = 200;
-const memo = new Map<string, { at: number; result: LumaResult }>();
+const memo = new Map<string, { at: number; result?: LumaResult; error?: unknown }>();
+const inFlight = new Map<string, Promise<LumaResult>>();
 
-/** fetchLuma, remembered for 5 minutes per server instance (at most 200 events). */
+/**
+ * fetchLuma, remembered per server instance (at most 200 events): an answer for 5 minutes, a failure for 1 minute.
+ * Requests for the same event while one is in flight share it.
+ */
 export async function lumaDetails(raw: string, transport: PreviewTransport = previewTransport, now = Date.now()) {
   const slug = lumaSlug(raw);
   const hit = memo.get(slug);
-  if (hit && now - hit.at < MEMO_MS) return hit.result;
-  const result = await fetchLuma(raw, transport);
-  memo.delete(slug);
-  memo.set(slug, { at: now, result });
-  while (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value!);
-  return result;
+  if (hit && now - hit.at < (hit.result ? MEMO_MS : FAIL_MS)) {
+    if (hit.result) return hit.result;
+    throw hit.error;
+  }
+  const running = inFlight.get(slug);
+  if (running) return running;
+  const keep = (entry: { result?: LumaResult; error?: unknown }) => {
+    memo.delete(slug);
+    memo.set(slug, { at: now, ...entry });
+    while (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value!);
+  };
+  const request = fetchLuma(raw, transport).then(
+    (result) => {
+      keep({ result });
+      return result;
+    },
+    (error: unknown) => {
+      keep({ error });
+      throw error;
+    },
+  );
+  inFlight.set(slug, request);
+  try {
+    return await request;
+  } finally {
+    inFlight.delete(slug);
+  }
 }
 
 /** For tests. */
 export function clearLumaMemo() {
+  inFlight.clear();
   memo.clear();
 }

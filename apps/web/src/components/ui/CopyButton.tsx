@@ -41,7 +41,7 @@ export async function writeClipboard(text: string) {
   }
 }
 
-function useCopied(onFailed?: () => void) {
+function useCopied(onFailed?: () => void, onCopied?: () => void) {
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -56,6 +56,7 @@ function useCopied(onFailed?: () => void) {
     }
     setFailed(false);
     setCopied(true);
+    onCopied?.();
     timer.current = setTimeout(() => setCopied(false), COPIED_MS);
   };
   return { copied, failed, copy };
@@ -79,14 +80,16 @@ export interface CopyButtonProps {
   className?: string;
   /** Called when the browser refused to copy, so the page can show the text to copy by hand. */
   onFailed?: () => void;
+  /** Called after a successful copy. */
+  onCopied?: () => void;
 }
 
 /**
  * A small icon button that morphs into a check, and says "Copied" (or "Could not copy") to screen readers. A refused
  * copy shows a cross in the danger colour.
  */
-export function CopyButton({ value, label, className, onFailed }: CopyButtonProps) {
-  const { copied, failed, copy } = useCopied(onFailed);
+export function CopyButton({ value, label, className, onFailed, onCopied }: CopyButtonProps) {
+  const { copied, failed, copy } = useCopied(onFailed, onCopied);
   return (
     <Button
       className={cn("kb-icon-btn is-small", className)}

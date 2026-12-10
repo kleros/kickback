@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { presenceEventAbi } from "@kickback/contracts";
-import { BATCH_SIZE } from "@kickback/core";
+import { BATCH_SIZE, displayName } from "@kickback/core";
 import { zeroAddress, type Address } from "viem";
 import { usePublicClient } from "wagmi";
 
@@ -28,7 +28,7 @@ import { useOrganiserEvent } from "../hooks/useOrganiserEvent";
 import { cameRuledCount, lostRuledCount, projectedShare, shareAfterSettling, unpaidLede } from "../model/payout";
 import { casesLine, isFull, NEXT_STEP, payoutsReadyStep, type NextStep } from "../model/phase";
 import { heldSplitCount } from "../model/record";
-import { assetText, exactAssetText, TYPED_WORDS, when } from "../model/view";
+import { assetText, exactAssetText, listPostedMessage, TYPED_WORDS, when } from "../model/view";
 import { browserZone, eventZone, zoneLabel } from "../model/zone";
 import { tx } from "../operations/tx";
 
@@ -67,6 +67,8 @@ export function OverviewScreen({ court }: { court: string }) {
     }
   }, [reminderKey]);
   // the dialog belongs to the wallet that opened it: close it on Disconnect, an account or a network switch
+  // the tell-guests message was copied: its box turns quiet (this page visit only)
+  const [toldGuests, setToldGuests] = useState(false);
   const accountKey = event.account?.toLowerCase();
   useEffect(() => setCancel(false), [accountKey, event.onChain]);
   // the zone picked at create time, kept in this browser only (read after mount: the server has none)
@@ -451,6 +453,10 @@ export function OverviewScreen({ court }: { court: string }) {
     setReminded(reminder.kind);
   };
   const guestLink = `${typeof window === "undefined" ? "" : window.location.origin}${paths.event.getHref(address)}`;
+  // the deadline guests read, on the event's own clock when this browser knows it, else in UTC (never the organiser's
+  // device zone: a guest who reads only the day could miss the window)
+  const challengeDeadline = zonedDateText(info.challengeEndsAt, zones?.event ?? "UTC");
+  const guestMessage = listPostedMessage(displayName(info.name, "the event"), challengeDeadline, guestLink);
   const deadline =
     phase === "Deposits open"
       ? `Starts ${when(info.eventStart)} · deposits stay open until it ends`
@@ -555,6 +561,18 @@ export function OverviewScreen({ court }: { court: string }) {
         {deadline && <p className="og-lede">{deadline}</p>}
       </div>
       <GlassCard as="section" className="og-card" data-testid="next-step">
+        {event.isOwner && phase === "Challenge window" && (
+          <div className="og-duty" data-testid="tell-guests" data-added={toldGuests || undefined}>
+            <p className="og-duty-title">Tell your guests the list is posted</p>
+            <p className="og-note">
+              {`Guests left off have until ${when(info.challengeEndsAt)} to challenge, and nobody else tells them. On Luma, open your event, then Blasts, and send this to everyone going:`}
+            </p>
+            <div className="og-linkbox">
+              <code className="og-luma-text">{guestMessage}</code>
+              <CopyButton value={guestMessage} label="Copy message" onCopied={() => setToldGuests(true)} />
+            </div>
+          </div>
+        )}
         {reminder && (
           <div className="og-duty" data-testid="calendar-reminder" data-added={reminded === reminder.kind || undefined}>
             <p className="og-duty-title">{reminder.title}</p>

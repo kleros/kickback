@@ -23,3 +23,11 @@ it("the link card and page title never carry a direction override from the store
   expect(meta.title).not.toMatch(/‮/);
   expect(meta.openGraph.description).not.toMatch(/‮/);
 });
+
+it("the link card's date is the event's own day when Luma names its time zone, else the full time in UTC", async () => {
+  // 1_800_000_000 = Fri 15 Jan 2027, 08:00 UTC: still Thu 14 Jan in Honolulu
+  const { cardDate } = await import("../openGraph");
+  expect(cardDate(1_800_000_000, "Pacific/Honolulu")).toBe("Thu 14 Jan 2027");
+  expect(cardDate(1_800_000_000, "Asia/Kolkata")).toBe("Fri 15 Jan 2027");
+  expect(cardDate(1_800_000_000, null)).toBe("Fri 15 Jan 2027, 08:00 UTC");
+});

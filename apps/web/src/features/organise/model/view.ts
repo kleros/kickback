@@ -125,3 +125,7 @@ export function caseView(text: string): string[] {
   }
   return [text];
 }
+
+/** The note for guests once the list is posted: Luma can send it to every registered guest. */
+export const listPostedMessage = (name: string, until: string, guestLink: string) =>
+  `The attendance list for ${name} is posted. Check you are on it before ${until}. If you came and are not on it, challenge on the event page: ${guestLink}`;
